@@ -63,3 +63,31 @@ function testJointLimitsMatchDatasheet(testCase)
 [lo, hi] = testCase.TestData.ctx.robot.JointLimits();
 verifyEqual(testCase, [lo(:) hi(:)], rad2deg(testCase.TestData.cfg.c8.jointLimits), 'AbsTol', 1e-9);
 end
+
+function testSolveIkRoundTrip(testCase)
+ctx = testCase.TestData.ctx;
+MDH = epson_c8_mdh();
+lim = testCase.TestData.cfg.c8.jointLimitsMdh;
+rng(9);
+for k = 1:5
+    q = lim(:, 1) + (0.2 + 0.6 * rand(6, 1)) .* (lim(:, 2) - lim(:, 1));
+    T = fk_mdh(q, MDH, ctx.T_tool);
+    q_ik = rdk_solve_ik(ctx.robot, T, ctx.T_tool, q + 0.01, ctx.jointSense);
+    verifyEqual(testCase, q_ik, q, 'AbsTol', 1e-6);
+end
+end
+
+function testSolveIkUnreachableIsEmpty(testCase)
+ctx = testCase.TestData.ctx;
+verifyEmpty(testCase, rdk_solve_ik(ctx.robot, pose_trans([5 0 0]), ctx.T_tool, zeros(6, 1), ctx.jointSense));
+end
+
+function testPlayEndsAtLastColumn(testCase)
+ctx = testCase.TestData.ctx;
+Q = [zeros(6, 1), [0.2; 0.1; -0.3; 0.4; 0.5; -0.6]];
+rdk_play(ctx.robot, Q, ctx.jointSense, 0.01);
+T = pose_rdk2si(ctx.robot.SolveFK(ctx.robot.Joints()) * ctx.robot.PoseTool());
+[dPos, dAng] = pose_error(T, fk_mdh(Q(:, end), epson_c8_mdh(), ctx.T_tool));
+verifyLessThan(testCase, [dPos dAng], [1e-9 1e-9]);
+ctx.robot.setJoints(zeros(1, 6));
+end

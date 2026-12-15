@@ -27,6 +27,11 @@ matlab -batch "main"
 | 2. Forward kinematics against `robot.SolveFK` and `robot.Pose` | `task2_fk_validation.csv` |
 | 3. Symbolic Jacobian, exported to `jacobian_analytic.m` | printed to the console |
 | 4. Analytic vs RoboDK-frame vs finite-difference Jacobians, step size study | `task4_jacobian_compare.csv`, `task4_delta_effect.png` |
+| 5. Cubic and quintic joint trajectories, via point, datasheet speed limits (`traj_joint.m`) | `task5_speed_check.csv`, `task5_single_segment.png`, `task5_via_point.png`, `task5_tcp_path.png`, `task5_summary.txt` |
+| 6. Straight painting stroke: resolved rate, CLIK, `robot.SolveIK`, sampling time study (`traj_cart.m`) | `task6_ts_study.csv`, `task6_methods.csv`, `task6_ts_study.png`, `task6_errors.png`, `task6_path_3d.png` |
+| 7. Singularities from det(J), shoulder singularity pass at 50/10/1 mm, DLS (`singularity_demo.m`) | `task7_singularities.txt`, `task7_summary.csv`, `task7_d50mm.png`, `task7_d10mm.png`, `task7_d1mm.png`, `task7_dls.png` |
+
+Tasks 5-7 play their trajectories on the RoboDK robot. The playback sends one `setJoints` per sample followed by a pause, so it is slower than the planned motion; a screen recording does not show the real speed.
 
 Joint convention: the MDH model (`epson_c8_mdh`) uses the same frames as RoboDK's Epson C8; RoboDK's positive directions of joints 2-6 are opposite to the MDH z axes, so `q_MDH = [1 -1 -1 -1 -1 -1]' .* q_RoboDK` (`joints_rdk2mdh`, `joints_mdh2rdk`).
 
