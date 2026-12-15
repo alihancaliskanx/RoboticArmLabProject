@@ -1,0 +1,7 @@
+results/*
+!results/.gitkeep
+video/*
+!video/.gitkeep
+*.asv
+*.autosave
+slprj/
