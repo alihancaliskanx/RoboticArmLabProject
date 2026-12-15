@@ -13,7 +13,26 @@ MKT401 Robotics and Automation Systems lab assignment. A RoboDK cell in which th
 
 All code works in SI units (m, rad, s). RoboDK uses mm and degrees; conversion happens only at the RoboDK boundary (`lib/units`).
 
+## Running Part 2
+
+Start RoboDK, then in MATLAB at the repository root run `main`. On the first run the station is built and saved as `istasyon.rdk`. From the command line:
+
+```
+matlab -batch "main"
+```
+
+| Task | Output in `results/` |
+|---|---|
+| 1. Modified DH table, comparison with RoboDK's frames, 6T_tool | `task1_mdh_comparison.csv`, `task1_frames.png` |
+| 2. Forward kinematics against `robot.SolveFK` and `robot.Pose` | `task2_fk_validation.csv` |
+| 3. Symbolic Jacobian, exported to `jacobian_analytic.m` | printed to the console |
+| 4. Analytic vs RoboDK-frame vs finite-difference Jacobians, step size study | `task4_jacobian_compare.csv`, `task4_delta_effect.png` |
+
+Joint convention: the MDH model (`epson_c8_mdh`) uses the same frames as RoboDK's Epson C8; RoboDK's positive directions of joints 2-6 are opposite to the MDH z axes, so `q_MDH = [1 -1 -1 -1 -1 -1]' .* q_RoboDK` (`joints_rdk2mdh`, `joints_mdh2rdk`).
+
 ## Running the tests
+
+Tests in `tests/test_station_robodk.m` need a running RoboDK and are skipped otherwise.
 
 From the repository root:
 

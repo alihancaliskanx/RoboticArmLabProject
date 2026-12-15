@@ -8,15 +8,22 @@ function frames = mdh_frames(q, MDH, jointTypes)
 %     MDH         N x 4 table [alpha_{i-1} (rad), a_{i-1} (m), d_i (m),
 %                 theta_offset_i (rad)]. Numeric or symbolic.
 %     jointTypes  char vector of 'R' (revolute: theta_i = q_i + offset) and
-%                 'P' (prismatic: d_i = d_i + q_i). Default: all 'R'.
+%                 'P' (prismatic: d_i = d_i + q_i), one per row, any case.
+%                 Default: all 'R'.
 %   Output:
 %     frames      4 x 4 x N; frames(:,:,i) = T_0i, translations in m
 n = size(MDH, 1);
 if nargin < 3
     jointTypes = repmat('R', 1, n);
 end
-jointTypes = char(jointTypes);
+jointTypes = upper(char(jointTypes));
 q = q(:);
+if numel(jointTypes) ~= n || ~all(ismember(jointTypes, 'RP'))
+    error('mdh_frames:jointTypes', 'jointTypes needs one ''R'' or ''P'' per MDH row (%d rows).', n);
+end
+if numel(q) ~= n
+    error('mdh_frames:q', 'q has %d values but the MDH table has %d rows.', numel(q), n);
+end
 
 if isa(q, 'sym') || isa(MDH, 'sym')
     T = sym(eye(4));
