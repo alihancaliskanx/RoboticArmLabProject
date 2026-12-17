@@ -5,12 +5,12 @@ function tbl = singularity_demo(ctx, cfg)
 %     ctx  struct from open_station
 %     cfg  struct from project_config
 %   Output:
-%     tbl  table, one row per distance and solver: smallest |det(J)| and
+%     tbl  table, one row per distance, feedback and solver: smallest |det(J)| and
 %          manipulability w = sqrt(det(J*J')), largest condition number,
 %          smallest rcond, peak |qd_i| / qd_max_i and its joint, time above
-%          the datasheet speed limit (s), largest TCP position error (mm),
-%          closest wrist centre distance to the J1 axis (mm) and the travel
-%          of joint 1 (deg)
+%          the datasheet speed limit (s), largest TCP position error (m),
+%          closest wrist centre distance to the J1 axis (m) and the travel
+%          of joint 1 (rad)
 %   Analytic part: at the wrist centre the Jacobian is block lower
 %   triangular, so det(J) = det(J11) * det(J22) with
 %     det(J22) = -sin(q5)                                  (wrist)
@@ -23,11 +23,13 @@ function tbl = singularity_demo(ctx, cfg)
 %   Scenario: the wrist centre moves 0.4 m on a straight line that passes
 %   the J1 axis at 50, 10 and 1 mm (shoulder singularity), with the flange
 %   pointing up so that a base rotation is taken by q6 and q5 stays away
-%   from 0. Each line is run with CLIK (K = 20 1/s, Ts = 1 ms, quintic,
-%   4 s) once with qd = J \ x and once with DLS (lambda = 0.02).
-%   The 1 mm runs are played on the RoboDK robot.
+%   from 0. Each line (Ts = 1 ms, quintic, 4 s) is run once with qd = J \ x
+%   and once with DLS (lambda = 0.02), both open loop as in the assignment
+%   (K = 0) and with CLIK (K = 20 1/s) for comparison. The open-loop 1 mm
+%   runs are played on the RoboDK robot.
 %   Writes results/task7_singularities.txt, task7_summary.csv,
-%   task7_d50mm.png, task7_d10mm.png, task7_d1mm.png and task7_dls.png.
+%   task7_d50mm.png, task7_d10mm.png, task7_d1mm.png (open loop, J \ x),
+%   task7_dls.png (open loop) and task7_dls_clik.png (CLIK).
 MDH = epson_c8_mdh();
 a1 = MDH(2, 2);
 a2 = MDH(3, 2);
@@ -58,6 +60,7 @@ Js \ [0.1; 0; 0; 0; 0; 0];
 
 distances = [0.05 0.01 0.001];
 solvers = {'inverse', 'dls'};
+feedbacks = {'open loop', 'CLIK'};
 L = 0.4;
 tf = 4;
 Ts = 1e-3;
@@ -66,56 +69,60 @@ lambda = 0.02;
 qdMax = cfg.c8.maxJointSpeed;
 tcpOf = @(pw) [eye(3), pw + [0; 0; d6]; 0 0 0 1] * ctx.T_tool;
 
-rows = cell(numel(distances) * 2, 12);
-runs = cell(numel(distances), 2);
+gains = [0 K];
+rows = cell(numel(distances) * 4, 13);
+runs = cell(numel(distances), 2, 2);
 for i = 1:numel(distances)
     d = distances(i);
     T0 = tcpOf([-L / 2; d; h]);
     T1 = tcpOf([L / 2; d; h]);
     q0 = rdk_solve_ik(ctx.robot, T0, ctx.T_tool, deg2rad([85; 55; -168; 0; 22; 5]), ctx.jointSense);
-    assert(~isempty(q0), 'robot.SolveIK found no start configuration for d = %g mm.', d * 1000);
-    for s = 1:2
-        res = traj_cart(q0, T1, tf, Ts, MDH, ctx.T_tool, ...
-            struct('orientation', 'constant', 'K', K, 'solver', solvers{s}, 'lambda', lambda));
-        M = numel(res.t);
-        res.det = zeros(1, M);
-        res.w = zeros(1, M);
-        res.cond = zeros(1, M);
-        res.rcond = zeros(1, M);
-        res.rho = zeros(1, M);
-        for n = 1:M
-            J = jacobian_analytic(res.q(:, n));
-            res.det(n) = det(J);
-            res.w(n) = sqrt(abs(det(J * J')));
-            res.cond(n) = cond(J);
-            res.rcond(n) = rcond(J);
-            res.rho(n) = rhoOf(res.q(:, n));
+    assert(~isempty(q0), 'robot.SolveIK found no start configuration for d = %g m.', d);
+    for f = 1:2
+        for s = 1:2
+            res = traj_cart(q0, T1, tf, Ts, MDH, ctx.T_tool, ...
+                struct('orientation', 'constant', 'K', gains(f), 'solver', solvers{s}, 'lambda', lambda));
+            M = numel(res.t);
+            res.det = zeros(1, M);
+            res.w = zeros(1, M);
+            res.cond = zeros(1, M);
+            res.rcond = zeros(1, M);
+            res.rho = zeros(1, M);
+            for n = 1:M
+                J = jacobian_analytic(res.q(:, n));
+                res.det(n) = det(J);
+                res.w(n) = sqrt(abs(det(J * J')));
+                res.cond(n) = cond(J);
+                res.rcond(n) = rcond(J);
+                res.rho(n) = rhoOf(res.q(:, n));
+            end
+            res.ratio = abs(res.qd) ./ qdMax;
+            [peak, joint] = max(max(res.ratio, [], 2));
+            runs{i, s, f} = res;
+            rows((i - 1) * 4 + (f - 1) * 2 + s, :) = {d, feedbacks{f}, solvers{s}, min(abs(res.det)), min(res.w), ...
+                max(res.cond), min(res.rcond), peak, joint, Ts * nnz(any(res.ratio > 1, 1)), ...
+                max(res.pos_err), min(abs(res.rho)), res.q(1, end) - res.q(1, 1)};
         end
-        res.ratio = abs(res.qd) ./ qdMax;
-        [peak, joint] = max(max(res.ratio, [], 2));
-        runs{i, s} = res;
-        rows((i - 1) * 2 + s, :) = {d * 1000, solvers{s}, min(abs(res.det)), min(res.w), ...
-            max(res.cond), min(res.rcond), peak, joint, Ts * nnz(any(res.ratio > 1, 1)), ...
-            max(res.pos_err) * 1000, min(abs(res.rho)) * 1000, rad2deg(res.q(1, end) - res.q(1, 1))};
     end
 end
-tbl = cell2table(rows, 'VariableNames', {'distance_mm', 'solver', 'min_abs_det', 'min_manipulability', ...
-    'max_cond', 'min_rcond', 'speed_ratio', 'peak_joint', 'time_over_limit_s', 'max_pos_err_mm', ...
-    'min_wrist_axis_distance_mm', 'q1_travel_deg'});
+tbl = cell2table(rows, 'VariableNames', {'distance_m', 'feedback', 'solver', 'min_abs_det', 'min_manipulability', ...
+    'max_cond', 'min_rcond', 'speed_ratio', 'peak_joint', 'time_over_limit_s', 'max_pos_err_m', ...
+    'min_wrist_axis_distance_m', 'q1_travel_rad'});
 writetable(tbl, fullfile(cfg.paths.results, 'task7_summary.csv'));
-fprintf('\nTask 7: shoulder singularity pass (CLIK K = %g 1/s, Ts = %g s, DLS lambda = %g)\n', K, Ts, lambda);
+fprintf('\nTask 7: shoulder singularity pass (open loop and CLIK K = %g 1/s, Ts = %g s, DLS lambda = %g)\n', K, Ts, lambda);
 disp(tbl);
 
 for i = 1:numel(distances)
-    plot_case(runs{i, 1}, distances(i), fullfile(cfg.paths.results, sprintf('task7_d%gmm.png', distances(i) * 1000)));
+    plot_case(runs{i, 1, 1}, distances(i), fullfile(cfg.paths.results, sprintf('task7_d%gmm.png', distances(i) * 1000)));
 end
-plot_dls(runs, distances, lambda, fullfile(cfg.paths.results, 'task7_dls.png'));
+plot_dls(runs(:, :, 1), distances, lambda, 'open loop', fullfile(cfg.paths.results, 'task7_dls.png'));
+plot_dls(runs(:, :, 2), distances, lambda, sprintf('CLIK, K = %g 1/s', K), fullfile(cfg.paths.results, 'task7_dls_clik.png'));
 write_summary(fullfile(cfg.paths.results, 'task7_singularities.txt'), analytic, MDH, qs, h, ...
     rcond(Js), warnId, warnMsg, tbl, cfg);
 
 step = round(0.01 / Ts);
 for s = 1:2
-    Q = runs{end, s}.q;
+    Q = runs{end, s, 1}.q;
     rdk_play(ctx.robot, Q(:, unique([1:step:size(Q, 2), size(Q, 2)])), ctx.jointSense, 0.01);
 end
 end
@@ -189,14 +196,15 @@ xlabel(ax, 't [s]');
 ylabel(ax, '|dq_i/dt| / dq_{i,max} [-]');
 title(ax, 'Joint speeds relative to the datasheet limits');
 legend(ax, 'Location', 'eastoutside');
-title(layout, sprintf('Shoulder singularity pass at %g mm, dq/dt = J^{-1}(dx_d/dt + K e) (CLIK)', d * 1000));
+title(layout, sprintf('Shoulder singularity pass at %g m, dq/dt = J^{-1} dx_d/dt (open loop)', d));
 save_figure(fig, fileName);
 end
 
-function plot_dls(runs, distances, lambda, fileName)
+function plot_dls(runs, distances, lambda, feedback, fileName)
 % PLOT_DLS  Peak joint speed ratio and tracking error, J \ x against DLS.
 %   Inputs: runs cell (distance x solver) of extended traj_cart structs;
-%   distances (m); lambda DLS damping; fileName output image path (char)
+%   distances (m); lambda DLS damping; feedback label for the title (char);
+%   fileName output image path (char)
 fig = make_figure();
 fig.Position(3:4) = [1500 750];
 layout = tiledlayout(fig, 2, numel(distances), 'TileSpacing', 'compact', 'Padding', 'compact');
@@ -209,23 +217,23 @@ for row = 1:2
             if row == 1
                 semilogy(ax, r.t, max(r.ratio, [], 1), 'LineWidth', 1.2, 'DisplayName', labels{s});
             else
-                semilogy(ax, r.t, max(r.pos_err * 1000, 1e-6), 'LineWidth', 1.2, 'DisplayName', labels{s});
+                semilogy(ax, r.t, max(r.pos_err, 1e-9), 'LineWidth', 1.2, 'DisplayName', labels{s});
             end
             hold(ax, 'on');
         end
         if row == 1
             yline(ax, 1, 'r--', 'DisplayName', 'datasheet limit');
             ylabel(ax, 'max_i |dq_i/dt| / dq_{i,max} [-]');
-            title(ax, sprintf('%g mm from the J1 axis', distances(i) * 1000));
+            title(ax, sprintf('%g m from the J1 axis', distances(i)));
         else
-            ylabel(ax, '|p_d - p| [mm]');
+            ylabel(ax, '|p_d - p| [m]');
         end
         grid(ax, 'on');
         xlabel(ax, 't [s]');
         legend(ax, 'Location', 'best');
     end
 end
-title(layout, 'Damped least squares against the plain inverse (CLIK in both)');
+title(layout, sprintf('Damped least squares against the plain inverse (%s)', feedback));
 save_figure(fig, fileName);
 end
 
@@ -249,11 +257,11 @@ fprintf(fid, '  det(J22) = %s\n', analytic.det22);
 fprintf(fid, '  det(J) at the TCP equals det(J) at the wrist centre; checked in 10 random configurations.\n\n');
 fprintf(fid, 'Singular configurations:\n');
 fprintf(fid, '  wrist:    q5 = 0 (J4 and J6 aligned); RoboDK J5 = 0\n');
-fprintf(fid, '  elbow:    tan(q3) = -d4/a3, q3 = %.2f deg (MDH), RoboDK J3 = %.2f deg: arm fully stretched,\n', ...
-    rad2deg(q3Elbow), rad2deg(cfg.c8.jointSense(3) * q3Elbow));
-fprintf(fid, '            the other root %.2f deg is outside the joint range\n', rad2deg(q3Elbow + pi));
+fprintf(fid, '  elbow:    tan(q3) = -d4/a3, q3 = %.4f rad (MDH), RoboDK J3 = %.4f rad: arm fully stretched,\n', ...
+    q3Elbow, cfg.c8.jointSense(3) * q3Elbow);
+fprintf(fid, '            the other root %.4f rad is outside the joint range\n', q3Elbow + pi);
 fprintf(fid, '  shoulder: rho = 0, wrist centre on the J1 axis; reachable above the base, e.g.\n');
-fprintf(fid, '            q = %s deg (MDH), wrist centre height %.3f m\n\n', mat2str(round(rad2deg(qs'), 2)), h);
+fprintf(fid, '            q = %s rad (MDH), wrist centre height %.3f m\n\n', mat2str(qs', 4), h);
 fprintf(fid, 'MATLAB at the exact shoulder singularity: rcond(J) = %.3g\n', rcondS);
 if isempty(warnId)
     fprintf(fid, '  J \\ x gave no warning\n');
@@ -263,8 +271,8 @@ end
 fprintf(fid, 'Smallest rcond along the test paths: %.3g (MATLAB warns below eps = %.3g)\n\n', min(tbl.min_rcond), eps);
 fprintf(fid, 'Test path results (see task7_summary.csv):\n');
 for k = 1:height(tbl)
-    fprintf(fid, '  %5g mm %-8s peak speed %7.2f x limit (joint %d), %.3f s over the limit, max TCP error %.3f mm, q1 travel %7.1f deg\n', ...
-        tbl.distance_mm(k), tbl.solver{k}, tbl.speed_ratio(k), tbl.peak_joint(k), tbl.time_over_limit_s(k), ...
-        tbl.max_pos_err_mm(k), tbl.q1_travel_deg(k));
+    fprintf(fid, '  %5g m %-9s %-8s peak speed %7.2f x limit (joint %d), %.3f s over the limit, max TCP error %.2e m, q1 travel %7.3f rad\n', ...
+        tbl.distance_m(k), tbl.feedback{k}, tbl.solver{k}, tbl.speed_ratio(k), tbl.peak_joint(k), tbl.time_over_limit_s(k), ...
+        tbl.max_pos_err_m(k), tbl.q1_travel_rad(k));
 end
 end

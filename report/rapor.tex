@@ -1,0 +1,648 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[shorthands=off,turkish]{babel}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{siunitx}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[unicode,hidelinks]{hyperref}
+
+\graphicspath{{figures/}{../results/}}
+\sisetup{group-digits=false}
+\setlength{\emergencystretch}{3em}
+
+\newcommand{\vect}[1]{\boldsymbol{#1}}
+
+\title{MKT401 Robotik ve Otomasyon Sistemleri\\Laboratuvar Ödevi\\[0.5em]
+\large Üç Epson C8 ile elektrik motoru montaj, boyama ve denetim hücresi}
+\author{Kocaeli Üniversitesi -- Mekatronik Mühendisliği}
+\date{Aralık 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Giriş}
+
+Ödev iki uygulamadan oluşur. Uygulama~1'de RoboDK'de üç Epson~C8 robotun bir konveyörden gelen
+motor gövdelerini birlikte monte ettiği, boyadığı ve kamerayla denetlediği bir üretim hücresi
+kurulmuştur. Uygulama~2'de bu hücredeki boyama robotu (R3, uç işlevci boya tabancası) MATLAB
+ile kinematik olarak analiz edilmiş ve RoboDK'de sürülmüştür. Simulink kullanılmamıştır.
+
+Yazılım ortamı MATLAB R2026b, RoboDK~6.0.6 ve RoboDK API for MATLAB'dir. Hücre ve bütün
+analizler MATLAB betikleriyle API üzerinden sürülür:
+
+\begin{itemize}
+  \item \texttt{run\_scenario.m}: Uygulama~1. İstasyonu kurar, \texttt{istasyon.rdk} olarak kaydeder
+        ve üç motoru baştan sona üretir (tek komut).
+  \item \texttt{main.m}: Uygulama~2. Görev~1--7'yi sırayla çalıştırır; tablo ve grafikleri
+        \texttt{results/} klasörüne yazar.
+\end{itemize}
+
+\paragraph{Birimler.} Kod ve rapor SI birimlerini (m, rad, s) kullanır. RoboDK konumları mm,
+açıları derece olarak alıp verir; dönüşüm yalnızca RoboDK sınırında, açıkça yapılır
+(\texttt{pose\_si2rdk}, \texttt{pose\_rdk2si}, \texttt{joints\_mdh2rdk}, \texttt{joints\_rdk2mdh}).
+
+\section{Uygulama 1 -- RoboDK hücre senaryosu}
+
+\subsection{Senaryo}
+
+Hücrede küçük bir elektrik motorunun gövdesi (silindir, $R=\qty{0.045}{m}$, $L=\qty{0.12}{m}$)
+kapak ve iki vida ile kapatılır, boyanır, boya kalitesi kamerayla kontrol edilir, eksik boyanan
+bölge yeniden boyanır ve motor çıkış konveyörüyle hücreden çıkar. Hücrede üç Epson~C8 robot,
+iki konveyör, kapak masası, uyarı lambası ve sabit bir kamera vardır
+(Şekil~\ref{fig:hucre}, Tablo~\ref{tab:yerlesim}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.49\linewidth]{hucre_izometrik.png}\hfill
+  \includegraphics[width=0.49\linewidth]{hucre_on.png}
+  \caption{Hücre. Önde giriş (solda) ve çıkış (sağda) konveyörü; ortada R1 (tutucu), arkada R2
+  (tutucu ve tornavida), sağda R3 (boya tabancası). Solda direk üzerindeki sabit kamera, sağ
+  arkada kapak masası ve uyarı lambası. Çıkış konveyöründe bitmiş üç motor.}
+  \label{fig:hucre}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Yerleşim (hücre çerçevesi, $z$ yukarı). Konumlar m, açılar rad.}
+  \label{tab:yerlesim}
+  \small
+  \begin{tabularx}{\linewidth}{llX}
+    \toprule
+    Eleman & Konum & Yönelim / not \\
+    \midrule
+    R1 Holder (Epson C8) & $(0,\ 0,\ 0)$ & $R_z(-\pi/2)$: kablo kutusu giriş bandının tersine bakar \\
+    R2 Assembler (Epson C8) & $(0,\ 1.40,\ 0)$ & $R_z(\pi)$ \\
+    R3 Painter (Epson C8) & $(1.15,\ 0.62,\ 0)$ & $R_z(\pi/2)$ \\
+    Çalışma noktası (motor merkezi) & $(0,\ 0.62,\ 0.75)$ & motor ekseni $+y$ yönünde \\
+    Giriş konveyörü & çerçeve $(-2.13,\ -0.84,\ 0)$ & bant yüksekliği 0.3665, parça şeridi $y=-0.40$ \\
+    Çıkış konveyörü & çerçeve $(0.06,\ -0.84,\ 0)$ & aynı hat, bantlar arası boşluk yaklaşık 0.035 \\
+    Kapak masası & merkez $(0.40,\ 1.65)$ & üst yüzey 0.50 \\
+    Sabit kamera & $(-0.60,\ 0.62,\ 0.75)$ & $+x$ yönüne bakar, 640$\times$480 piksel \\
+    Uyarı lambası & $(0.75,\ 1.20)$ & boyama sırasında kırmızı \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Robotlar, uç işlevciler ve TCP'ler}
+
+Hocanın şartı gereği üç robot da Epson~C8'dir. Uç işlevcilerin TCP'leri flanş çerçevesinde
+tanımlıdır (Tablo~\ref{tab:tcp}); RoboDK'deki araçlar bu dönüşümlerle oluşturulur ve
+\texttt{robot.PoseTool} ile doğrulanır.
+
+\begin{table}[H]
+  \centering
+  \caption{Uç işlevciler ve flanştan TCP'ye dönüşümler ($^6\vect{T}_{\mathrm{tool}}$, m ve rad).}
+  \label{tab:tcp}
+  \small
+  \begin{tabularx}{\linewidth}{llX}
+    \toprule
+    Robot & Uç işlevci & $^6\vect{T}_{\mathrm{tool}}$ \\
+    \midrule
+    R1 Holder & paralel tutucu & $D_z(0.10)$: parmakların ortası \\
+    R2 Assembler & çift kafa: tutucu & $D_z(0.11)$ \\
+                 & çift kafa: tornavida & $D(0.08,\ 0,\ 0.12)$: uç, tutucu TCP'sinden 0.01 ileride \\
+    R3 Painter & boya tabancası (RoboDK kütüphanesi) & $D(0.05,\ 0,\ 0.45)\,R_y(\pi/6)$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+R2'nin çift kafasında tornavida, tutucunun yanında ve ondan yalnızca \qty{0.01}{m} ileride
+durur. Parmaklar vida sıkarken kapağın dışında kalacak biçimde ($\pm y$) yerleştirilmiştir;
+kapak alınırken tornavida ucu masaya değmez.
+
+\subsection{Akış ve robotlar arası iş birliği}
+
+Her motor beş aşamadan geçer. Motor gövdesi R1'in tutucusundan alındığı andan çıkış
+konveyörüne bırakılana kadar R1'de kalır; diğer robotlar motor üzerinde R1 onu tutarken ve
+döndürürken çalışır.
+
+\begin{enumerate}
+  \item \textbf{Alma ve tutma.} Giriş konveyörü gövdeleri alma noktasına taşır. R1 gövdeyi alır
+        ve çalışma noktasında, açık ucu R2'ye bakacak biçimde tutar. Aynı anda R2 masadan bir
+        kapak alır.
+  \item \textbf{Montaj.} R2 kapağı R1'in tuttuğu gövdeye bastırır, tornavida kafasına geçer ve
+        iki vidayı sıkar. Bu sırada R3 boyama konumuna yaklaşır.
+  \item \textbf{Boyama.} Uyarı lambası kırmızı yanar. R1 motoru J6 ekseni etrafında tam tur
+        döndürür, R3 tabancayı sabit tutarak boyar. Tabanca rastgele seçilen \qty{0.873}{rad}'lık
+        ($50^\circ$) bir aralıkta kapanır; böylece motorda boyasız bir şerit kalır (gerçek
+        hücredeki tıkanma veya boya kesilmesinin benzetimi). Bu sırada R2 bir sonraki kapağı
+        getirir, giriş konveyörü bir sonraki gövdeyi alma noktasına taşır.
+  \item \textbf{Denetim ve onarım.} R1 motoru sabit kameranın önünde \qty{0.349}{rad}'lık
+        ($20^\circ$) adımlarla döndürür; her açıda bir görüntü alınır. En az boyanın görüldüğü
+        açı boyasız şeridi verir. R1 şeridi tabancaya çevirir, R3 şeridin merkezinin
+        $\pm\qty{0.61}{rad}$ ($\pm35^\circ$) çevresini yeniden boyar, kamera sonucu tekrar ölçer.
+  \item \textbf{Bırakma.} R3 bekleme konumuna çekilir. R1 motoru önce kendine doğru çeker,
+        sonra çıkış konveyörüne bırakır; konveyör motoru hücreden taşır.
+\end{enumerate}
+
+Robotlar eş zamanlı çalışır: her robotun kendi komut kuyruğu vardır; komutlar engellemeyen
+\texttt{MoveJ}/\texttt{MoveL} ile gönderilir ve robot boşaldığında (\texttt{robot.Busy()})
+sıradaki komut verilir (\texttt{scenario/run\_parallel.m}). Konveyörler parçaları her döngüde
+benzetim zamanına göre \qty{0.25}{m/s} hızla ilerletir.
+
+Ödev metnindeki uygun olmayan örnekte bir robot parçayı tek başına alıp işler ve bırakır. Bu
+hücrede hiçbir montaj veya boyama işlemi tek robotla yapılmaz: kapak ve vidalar ancak R1 gövdeyi tutarken takılır,
+boyama ve onarım ancak R1 motoru tabancanın önünde döndürürken yapılır, denetimde kamerayı
+R1'in döndürmesi besler. Parça robotlar arasında fikstür veya ara konveyörle değil, tutulurken
+paylaşılır.
+
+\subsection{Kamera ile denetim}
+
+Kamera sabittir ve çalışma noktasına bakar. Her görüntüde, motor yüzeyinin kameraya dik baktığı
+dar bir yatay bantta (görüntü yüksekliğinin \%8'i, yüzeyde yaklaşık $\pm\qty{0.17}{rad}$) kırmızı
+piksellerin aydınlık piksellere oranı hesaplanır. Boyalı yüzeyde oran yaklaşık 0.9, boyasız
+şeritte 0.0--0.16 çıkar; en küçük oranın açısı şeridi verir. Kamera motorun tabancaya göre
+karşı tarafını gördüğü için şeridin tabanca açısı bulunan açıdan $\pi$ farklıdır.
+Şekil~\ref{fig:kamera} kamera görüntüsünü, Şekil~\ref{fig:tarama} bir motorun farklı
+açılardaki görüntülerini gösterir.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.48\linewidth]{kamera_goruntusu.png}
+  \caption{Sabit kameranın görüntüsü: R1'in tuttuğu boyanmış motor (kapak solda). Arka planda R3
+  ve tabancanın püskürtme konisi.}
+  \label{fig:kamera}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{bosluk_tarama.png}
+  \caption{Bir motorun kameranın önünde döndürülmesi: her karede dönüş açısı ve ölçülen
+  boyalı oran. Boyasız şerit 210--240$^\circ$ ($3.67$--$\qty{4.19}{rad}$) arasında görünür.}
+  \label{fig:tarama}
+\end{figure}
+
+\subsection{Uygulama ayrıntıları}
+
+\begin{itemize}
+  \item \textbf{Ters kinematik konfigürasyonu.} Bir poz hedefiyle verilen \texttt{MoveJ}'de RoboDK
+        bazı hedeflerde arkaya uzanan, dirseği aşağıda çözümleri seçti; R2 bu çözümde
+        tornavidasını kendi ön koluna çarptı. Hücre bu yüzden hedefin bütün çözümlerini
+        (\texttt{SolveIK\_All}) alır ve önde, dirsek yukarıda olan çözümlerden mevcut eklemlere
+        en yakın olanı seçer (\texttt{run\_cell/front\_joints}).
+  \item \textbf{Çarpışma denetimi.} Üç motorluk çalışma RoboDK'nin çarpışma denetimi açıkken
+        ikinci bir API bağlantısından izlendi: hiçbir parça çifti çakışmadı. Uygulama~2'nin
+        yörünge oynatmaları da hücre içinde çarpışmasızdır.
+  \item \textbf{Yerleşim ölçümleri.} Konveyör modelinin çerçevesi bandın bir kenarındadır;
+        bant yüzeyinin konumu ve genişliği (\qty{0.60}{m}), C8 tabanının arkadaki kablo
+        kutusu (\qty{0.26}{m}) RoboDK'de ışın izleme (\texttt{Collision\_Line}) ile ölçülerek
+        yerleşim buna göre yapılmıştır.
+\end{itemize}
+
+\subsection{Sonuçlar}
+
+Tablo~\ref{tab:senaryo} \texttt{run\_scenario}'nun ürettiği \texttt{results/scenario\_report.csv}
+dosyasını gösterir. Kamera boyasız şeridin merkezini üç motorda da \qty{0.16}{rad}'dan
+($9^\circ$) küçük hatayla, yani tarama adımının yarısı içinde bulmuştur. Onarımdan sonra
+şeritteki boyalı oran 0.88--0.93'e çıkar. Üç motor RoboDK benzetim hızı 3 ile yaklaşık
+\qty{140}{s}'de üretilir.
+
+\begin{table}[H]
+  \centering
+  \caption{Senaryo sonuçları. Açılar R1'in J6 boyama taramasının başlangıcına göredir.}
+  \label{tab:senaryo}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{cccccc}
+    \toprule
+    Motor & Şerit merkezi [rad] & Bulunan [rad] & Oran (şerit) & Oran (onarım sonrası) & Çevrim süresi [s] \\
+    \midrule
+    1 & 0.849 & 0.698 & 0.157 & 0.928 & 130.5 \\
+    2 & 4.656 & 4.538 & 0.087 & 0.884 & 123.4 \\
+    3 & 2.808 & 2.793 & 0.000 & 0.900 & 114.9 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+Çevrim süresi benzetim saatine göredir (gerçek süre $\times$ benzetim hızı).
+
+\section{Uygulama 2 -- R3'ün kinematik analizi}
+
+Analiz edilen robot R3 Painter'dır: Epson~C8 (C8-A701) ve boya tabancası. Bütün hesaplar
+\texttt{main.m}'den çağrılan MATLAB fonksiyonlarındadır; robot kendi taban çerçevesinde analiz
+edilir.
+
+\subsection{Görev 1 -- Çerçeveler ve Modified DH tablosu}
+
+Çerçeveler Craig'in Modified DH (MDH) kuralına göre yerleştirilmiştir: $i$. eklem ekseni
+$z_i$'dir, $^{i-1}\vect{T}_i = R_x(\alpha_{i-1})\,D_x(a_{i-1})\,R_z(\theta_i)\,D_z(d_i)$ ve
+$\theta_i = q_i + \theta_{\mathrm{ofs},i}$. Sıfır duruşta üst kol dik, ön kol ve flanş ekseni
+$+y$ yönündedir. Uzunluklar Epson ``Manipulator manual C8 series Rev.8'' kılavuzunun dış
+ölçülerinden alınmıştır (Tablo~\ref{tab:mdh}).
+
+\begin{table}[H]
+  \centering
+  \caption{Epson C8 MDH tablosu (\texttt{epson\_c8\_mdh.m}).}
+  \label{tab:mdh}
+  \begin{tabular}{ccccc}
+    \toprule
+    $i$ & $\alpha_{i-1}$ [rad] & $a_{i-1}$ [m] & $d_i$ [m] & $\theta_{\mathrm{ofs},i}$ [rad] \\
+    \midrule
+    1 & $0$ & $0$ & $0.472$ & $\pi/2$ \\
+    2 & $-\pi/2$ & $0.100$ & $0$ & $-\pi/2$ \\
+    3 & $0$ & $0.300$ & $0$ & $0$ \\
+    4 & $-\pi/2$ & $0.030$ & $0.310$ & $0$ \\
+    5 & $\pi/2$ & $0$ & $0$ & $0$ \\
+    6 & $-\pi/2$ & $0$ & $0.080$ & $0$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Tablo RoboDK'nin Epson C8 modeliyle karşılaştırılmıştır: RoboDK'nin bağ çerçeveleri
+(\texttt{robot.JointPoses}) MDH biçimine $10^{-33}$ düzeyinde uyar ve aynı $\alpha$, $a$, $d$
+değerlerini verir. İki fark vardır ve ikisi de \texttt{task1\_mdh} tarafından tespit edilir:
+\begin{enumerate}
+  \item RoboDK $\theta_{\mathrm{ofs},1}=0$ kullanır, buna karşılık tabanda sabit bir $R_z(\pi/2)$
+        tutar. $R_z(\beta)R_z(\theta_1) = R_z(\theta_1+\beta)$ olduğundan iki model aynıdır.
+  \item RoboDK'nin 2--6. eklemlerinin pozitif yönü MDH $z$ eksenlerinin tersidir:
+        $\vect{q}_{\mathrm{MDH}} = \mathrm{diag}(1,-1,-1,-1,-1,-1)\,\vect{q}_{\mathrm{RoboDK}}$.
+\end{enumerate}
+
+Boya tabancasının dönüşümü
+\[
+  ^6\vect{T}_{\mathrm{tool}} =
+  \begin{bmatrix}
+    0.866 & 0 & 0.5 & 0.05\\ 0 & 1 & 0 & 0\\ -0.5 & 0 & 0.866 & 0.45\\ 0 & 0 & 0 & 1
+  \end{bmatrix}
+\]
+RoboDK'nin \texttt{PoseTool} değeriyle birebir aynıdır. Kılavuzdan alınan eklem sınırları, en
+büyük eklem hızları ve taşıma kapasitesi Tablo~\ref{tab:datasheet}'tedir.
+
+\begin{table}[H]
+  \centering
+  \caption{Epson C8-A701 veri sayfası değerleri (RoboDK/kontrolör eklem yönleri).}
+  \label{tab:datasheet}
+  \begin{tabular}{ccc}
+    \toprule
+    Eklem & Sınırlar [rad] & En büyük hız [rad/s] \\
+    \midrule
+    J1 & $\pm 4.189$ & 5.777 \\
+    J2 & $-2.758$ \dots $1.134$ & 5.794 \\
+    J3 & $-1.065$ \dots $3.526$ & 7.854 \\
+    J4 & $\pm 3.491$ & 7.854 \\
+    J5 & $\pm 2.356$ & 7.854 \\
+    J6 & $\pm 6.283$ & 12.566 \\
+    \bottomrule
+  \end{tabular}\\[0.4em]
+  Taşıma kapasitesi: anma \qty{3}{kg}, en çok \qty{8}{kg}.
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.6\linewidth]{task1_frames.png}
+  \caption{MDH çerçeveleri ve TCP (sıfır duruş).}
+\end{figure}
+
+\subsection{Görev 2 -- İleri kinematik}
+
+\texttt{fk\_mdh.m} çarpımı hesaplar:
+\[
+  ^0\vect{T}_{\mathrm{tool}}(\vect{q}) = {}^0\vect{T}_1(q_1)\,{}^1\vect{T}_2(q_2)\cdots{}^5\vect{T}_6(q_6)\;{}^6\vect{T}_{\mathrm{tool}}.
+\]
+Altı eklem konfigürasyonunda (sıfır, eklem sınırlarına yakın değerler ve tam tura yakın J6
+dahil) sonuç RoboDK'nin \texttt{SolveFK}$\cdot$\texttt{PoseTool} çarpımıyla ve \texttt{setJoints}
+sonrası \texttt{robot.Pose} değeriyle karşılaştırılmıştır. En büyük konum hatası
+$\qty{2.25e-13}{m}$, en büyük yönelim hatası $\qty{5.4e-14}{rad}$'dır; ikisi de kayan nokta
+yuvarlaması düzeyindedir (\texttt{results/task2\_fk\_validation.csv}).
+
+\subsection{Görev 3 -- Analitik Jakobiyen}
+
+Bütün eklemler dönerdir. Taban çerçevesinde, TCP'de geometrik Jakobiyenin $i$. sütunu
+\[
+  \vect{J}_i =
+  \begin{bmatrix} \vect{z}_i \times (\vect{p}_{\mathrm{tool}} - \vect{p}_i) \\ \vect{z}_i \end{bmatrix}
+\]
+biçimindedir: $\vect{z}_i$ ve $\vect{p}_i$ $^0\vect{T}_i$'nin üçüncü sütunu ve konum vektörüdür
+(MDH'de $i$. eklem ekseni $i$. çerçevenin $z$ eksenidir). Üst satır TCP'nin doğrusal hızına
+(m/s), alt satır açısal hıza (rad/s) katkıdır. Jakobiyen Symbolic Math Toolbox ile sembolik
+olarak türetilmiş (\texttt{analysis/derive\_jacobian.m}), \texttt{matlabFunction} ile
+\texttt{jacobian\_analytic.m}'ye aktarılmış ve 20 rastgele konfigürasyonda sayısal geometrik
+Jakobiyenle karşılaştırılmıştır (Frobenius farkı $<10^{-10}$).
+
+\subsection{Görev 4 -- Analitik ve sayısal Jakobiyenlerin karşılaştırılması}
+
+İki sayısal Jakobiyen hesaplanmıştır:
+\begin{itemize}
+  \item \texttt{jacobian\_numeric\_robodk.m}: $\vect{z}_i$, $\vect{p}_i$ ve $\vect{p}_{\mathrm{tool}}$
+        RoboDK'nin bağ çerçevelerinden ve araç pozundan alınır; sütunlar yukarıdaki formülle
+        kurulur.
+  \item \texttt{jacobian\_numeric\_fd.m}: \texttt{fk\_mdh}'nin sonlu farkları. Doğrusal kısım
+        $\left(\vect{p}(\vect{q}+\delta\vect{e}_i)-\vect{p}(\vect{q})\right)/\delta$ (ileri) veya
+        $\left(\vect{p}(\vect{q}+\delta\vect{e}_i)-\vect{p}(\vect{q}-\delta\vect{e}_i)\right)/(2\delta)$
+        (merkezi); açısal kısım $\Delta\vect{R} = \vect{R}^{+}\vect{R}^{-T}$'nin antisimetrik
+        kısmının eksen vektörünün adıma bölümüdür.
+\end{itemize}
+
+10 rastgele konfigürasyonda (\texttt{results/task4\_jacobian\_compare.csv}):
+RoboDK çerçevelerinden kurulan Jakobiyen analitik olandan en fazla $\qty{7.4e-16}{m/rad}$
+(doğrusal) ve $\qty{1.0e-15}{rad/rad}$ (açısal) farklıdır; yani makine hassasiyetinde aynıdır.
+İleri farkla ($\delta=10^{-8}$) fark $(1.7\text{--}4.6)\times10^{-8}$, merkezi farkla
+($\delta=10^{-5}$) doğrusal kısımda $(1.4\text{--}3.4)\times10^{-11}$, açısal kısımda
+$(1.4\text{--}1.8)\times10^{-10}$'dur.
+
+\paragraph{$\delta$'nın etkisi.} Hata, kesme hatası ile yuvarlama hatasının toplamıdır
+(Şekil~\ref{fig:delta}). İleri farkta kesme hatası $O(\delta)$, yuvarlama hatası $O(\varepsilon/\delta)$
+olduğundan en iyi adım $\delta\approx\sqrt{\varepsilon}\approx10^{-8}$'dir: doğrusal kısımda en
+küçük ortalama hata $2.3\times10^{-8}$ ($\delta=1.8\times10^{-8}$). Merkezi farkta kesme hatası
+$O(\delta^2)$ olduğundan en iyi adım $\delta\approx\varepsilon^{1/3}\approx10^{-5}$'tir ve hata üç
+basamak küçüktür: $2.2\times10^{-11}$ ($\delta=10^{-5}$). Açısal kısımda tek bir eklemin hareketi
+TCP'yi sabit bir eksen etrafında döndürdüğü için $\Delta\vect{R}$ tam bir dönmedir ve kesme hatası
+her iki şemada da $O(\delta^2)$'dir; en küçük hatalar $4.7\times10^{-11}$ (ileri, $\delta=10^{-5}$)
+ve $4.0\times10^{-11}$'dir (merkezi, $\delta=3.2\times10^{-6}$). Uç nokta TCP olarak alındığı için
+analitik ve sayısal Jakobiyenler arasında sistematik bir fark yoktur.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{task4_delta_effect.png}
+  \caption{Sonlu fark adımının Jakobiyen hatasına etkisi.}
+  \label{fig:delta}
+\end{figure}
+
+\subsection{Görev 5 -- Eklem uzayında yörünge}
+
+\texttt{traj\_joint.m} her segment için sınır koşullarından polinom katsayılarını çözer:
+kübikte $q(0)=q_a$, $q(T)=q_b$, $\dot q(0)=v_a$, $\dot q(T)=v_b$; beşinci dereceden (quintic)
+polinomda ayrıca $\ddot q(0)=\ddot q(T)=0$. Başlangıç ve bitişte hız sıfırdır; ara noktada hız,
+komşu segment eğimleri aynı işaretliyse onların ortalaması, değilse sıfırdır.
+
+Noktalar RoboDK eklem panelinden alınmıştır (rad; $\vect{P}_1$ ara nokta):
+\begin{align*}
+  \vect{P}_0 &= (-1.047,\ -0.349,\ 0.524,\ -0.785,\ -0.873,\ -1.571),\\
+  \vect{P}_1 &= (0.175,\ -0.785,\ 1.047,\ 0.524,\ -1.222,\ 0.785),\\
+  \vect{P}_2 &= (1.396,\ 0.087,\ 0.349,\ 1.571,\ -0.524,\ 3.491).
+\end{align*}
+
+\begin{table}[H]
+  \centering
+  \caption{Süre seçimi ve hız kontrolü (\texttt{results/task5\_speed\_check.csv}). Hız oranı
+  $\max_i |\dot q_i|/\dot q_{i,\max}$.}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{llcccccc}
+    \toprule
+    Yörünge & Derece & İstenen $T$ [s] & Oran & Seçilen $T$ [s] & Oran & Sınırlayan & $\ddot q_{\max}$ ($t=0$) [rad/s$^2$] \\
+    \midrule
+    $P_0\to P_2$ & 3 & 0.5 & 1.27 & 0.8 & 0.79 & J1 & 47.5 (47.5) \\
+    $P_0\to P_2$ & 5 & 0.5 & 1.59 & 0.8 & 0.99 & J1 & 45.7 (0) \\
+    $P_0\to P_1\to P_2$ & 3 & 0.4+0.4 & 0.72 & 0.4+0.4 & 0.72 & J6 & 69.8 (56.7) \\
+    $P_0\to P_1\to P_2$ & 5 & 0.4+0.4 & 0.82 & 0.4+0.4 & 0.82 & J6 & 68.4 (0) \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+İstenen \qty{0.5}{s}'lik tek segment J1'in veri sayfası hızını aşar (kübikte 1.27, quintic'te
+1.59 kat). Bir polinom segmentinin tepe hızı $1/T$ ile ölçeklendiğinden süre hız oranıyla uzatılıp
+$T_s$'nin katına yuvarlanmıştır: \qty{0.8}{s}. Kübik ve quintic aynı süreyi kullanır, böylece
+ivmeleri karşılaştırılabilir. Kübik yörüngede ivme başlangıçta sıfırdan sıçrar (sonsuz sarsıntı),
+quintic'te sıfırdan başlar; buna karşılık quintic'in tepe hızı daha yüksektir
+($1.875\,\Delta q/T$ ve $1.5\,\Delta q/T$). Eklem uzayında planlandığı için TCP yolu doğru değildir:
+düz başlangıç--bitiş çizgisinden en büyük sapma tek segmentte \qty{0.405}{m}, ara noktalı
+yörüngede \qty{0.53}{m}'dir.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task5_single_segment.png}
+  \caption{Tek segment: kübik ve quintic eklem açısı, hızı ve ivmesi.}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task5_via_point.png}
+  \caption{Ara noktalı yörünge.}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.7\linewidth]{task5_tcp_path.png}
+  \caption{Eklem uzayı yörüngelerinin TCP yolları.}
+\end{figure}
+
+\subsection{Görev 6 -- Kartezyen uzayda yörünge}
+
+Boya tabancası robot tabanının \qty{0.45}{m} önünde ve \qty{0.1}{m} yukarısında, taban $x$
+ekseni boyunca \qty{0.4}{m}'lik düz bir boya darbesi çizer; püskürtme aşağı bakar ve yol boyunca
+düşey eksen etrafında \qty{0.349}{rad} döner (eksen--açı interpolasyonu). Süre \qty{2}{s}, yol
+parametresi quintic $s(t)$'dir. \texttt{traj\_cart.m} eklem hızlarını
+\[
+  \dot{\vect{q}} = \vect{J}^{-1}(\vect{q})\,(\dot{\vect{x}}_d + K\vect{e})
+\]
+ile hesaplar ve Euler ile integre eder; $\vect{J}^{-1}\vect{x}$ \texttt{J \textbackslash\ x} ile
+çözülür. $K=0$ açık çevrim (resolved-rate), $K=\qty{20}{s^{-1}}$ CLIK'tir; $\vect{e}$ konum ve
+eksen--açı yönelim hatasıdır.
+
+\paragraph{Örnekleme süresi.} Açık çevrimde Euler integrasyonunun hatası birinci derecedendir:
+$T_s$ yarıya inince hata yarıya iner (Tablo~\ref{tab:ts}). $\qty{1e-3}{m}$ sınırının altında
+kalan en büyük $T_s$, yani \qty{0.002}{s} seçilmiştir. CLIK aynı $T_s$'de hatayı yaklaşık 17 kat
+küçültür.
+
+\begin{table}[H]
+  \centering
+  \caption{Örnekleme süresi çalışması (\texttt{results/task6\_ts\_study.csv}).}
+  \label{tab:ts}
+  \begin{tabular}{ccc}
+    \toprule
+    $T_s$ [s] & Açık çevrim en büyük hata [m] & CLIK en büyük hata [m] \\
+    \midrule
+    0.05 & $1.26\times10^{-2}$ & $7.50\times10^{-4}$ \\
+    0.02 & $5.05\times10^{-3}$ & $2.98\times10^{-4}$ \\
+    0.01 & $2.52\times10^{-3}$ & $1.49\times10^{-4}$ \\
+    0.005 & $1.26\times10^{-3}$ & $7.42\times10^{-5}$ \\
+    0.002 & $5.04\times10^{-4}$ & $2.97\times10^{-5}$ \\
+    0.001 & $2.52\times10^{-4}$ & $1.48\times10^{-5}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Üç yöntemin karşılaştırması.} Aynı yol her örnekte \texttt{robot.SolveIK} ile de
+çözülmüştür (bir önceki çözümden başlatılarak). SolveIK her örnekte istenen pozu
+$\qty{1.4e-15}{m}$ hassasiyetle verir; açık çevrimin eklem açıları ondan en fazla
+$\qty{1.31e-3}{rad}$, CLIK'inkiler $\qty{1.17e-4}{rad}$ farklıdır (Tablo~\ref{tab:yontem}).
+Üç yöntemin hız oranı aynıdır (0.146), çünkü yol tekil noktalardan uzaktır.
+
+\begin{table}[H]
+  \centering
+  \caption{Yöntemlerin karşılaştırması, $T_s=\qty{0.002}{s}$ (\texttt{results/task6\_methods.csv}).}
+  \label{tab:yontem}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccc}
+    \toprule
+    Yöntem & En büyük konum hatası [m] & Son hata [m] & En büyük yönelim hatası [rad] & SolveIK'e en büyük fark [rad] \\
+    \midrule
+    Açık çevrim & $5.04\times10^{-4}$ & $3.88\times10^{-4}$ & $2.61\times10^{-4}$ & $1.31\times10^{-3}$ \\
+    CLIK ($K=20$) & $2.97\times10^{-5}$ & $6.37\times10^{-6}$ & $2.71\times10^{-5}$ & $1.17\times10^{-4}$ \\
+    SolveIK & $1.40\times10^{-15}$ & $3.10\times10^{-16}$ & $1.16\times10^{-15}$ & $0$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+CLIK sonucu RoboDK'de oynatılmıştır. Oynatma her örnekte bir \texttt{setJoints} ve
+\texttt{pause} gönderdiğinden gerçek zamanlı değildir; videodaki hız gerçek hız değildir.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.7\linewidth]{task6_ts_study.png}
+  \caption{Örnekleme süresi çalışması.}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task6_errors.png}
+  \caption{Konum ve yönelim hataları, CLIK ile SolveIK arasındaki eklem farkı.}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{task6_path_3d.png}
+  \caption{İstenen ve gerçekleşen TCP yolları (3B).}
+\end{figure}
+
+\subsection{Görev 7 -- Tekil noktalar}
+
+\paragraph{Analitik tespit.} Determinant referans noktasına bağlı değildir:
+$\vect{J}_{\mathrm{tool}} = \begin{bmatrix}\vect{I} & -[\vect{r}]_\times\\ \vect{0} & \vect{I}\end{bmatrix}\vect{J}_{\mathrm{wc}}$
+ve bu matrisin determinantı 1'dir. Bilek merkezinde (flanştan $d_6$ geride) son üç eklem
+bilek merkezini hareket ettirmez, Jakobiyen blok alt üçgendir ($\vect{J}_{12}=\vect{0}$):
+\[
+  \det\vect{J} = \det\vect{J}_{11}\,\det\vect{J}_{22}
+  = -a_2\,\rho(q_2,q_3)\,\bigl(d_4\cos q_3 + a_3\sin q_3\bigr)\,\sin q_5,
+\]
+\[
+  \rho = a_1 + a_2\sin q_2 + d_4\cos(q_2+q_3) + a_3\sin(q_2+q_3).
+\]
+$\rho$ bilek merkezinin J1 eksenine işaretli uzaklığıdır. Çarpanlara ayırma sembolik olarak
+(\texttt{simplify}) ve 10 rastgele konfigürasyonda sayısal olarak doğrulanmıştır. Üç tekil
+durum vardır:
+\begin{itemize}
+  \item \textbf{Bilek:} $\sin q_5 = 0$, J4 ve J6 eksenleri çakışır (RoboDK J5 $=0$).
+  \item \textbf{Dirsek:} $\tan q_3 = -d_4/a_3$, $q_3 = \qty{-1.474}{rad}$ (MDH; RoboDK J3
+        $=\qty{1.474}{rad}$): kol tam açıktır. Diğer kök ($\qty{1.667}{rad}$) eklem aralığı dışındadır.
+  \item \textbf{Omuz:} $\rho = 0$, bilek merkezi J1 ekseni üzerindedir. Örnek (bilek merkezi
+        yüksekliği \qty{0.918}{m}):
+        \[ \vect{q} = (0,\ 0.524,\ -2.930,\ 0,\ 0.524,\ 0)~\mathrm{rad}. \]
+\end{itemize}
+
+\paragraph{Senaryo.} Bilek merkezi \qty{0.918}{m} yüksekliğinde, J1 eksenine en yakın
+uzaklığı $d$ olan \qty{0.4}{m}'lik düz bir çizgi üzerinde \qty{4}{s}'de hareket eder; $d$ için $0.05$,
+$0.01$ ve \qty{0.001}{m} kullanılır (quintic, $T_s = \qty{1}{ms}$). Flanş yukarı bakar; böylece taban dönüşünü $q_6$
+karşılar ve $q_5$ sıfırdan uzak kalır, yalnızca omuz tekilliğine yaklaşılır. Her yol iki
+yöntemle çözülür: $\dot{\vect{q}}=\vect{J}^{-1}\dot{\vect{x}}_d$ (MATLAB'de \texttt{J\textbackslash x})
+ve sönümlü en küçük kareler
+\[
+  \dot{\vect{q}} = \vect{J}^T\left(\vect{J}\vect{J}^T + \lambda^2\vect{I}\right)^{-1}\dot{\vect{x}}_d,
+  \qquad \lambda = 0.02
+\]
+ile ödevdeki gibi açık çevrimde koşulmuş; karşılaştırma için CLIK ($K=\qty{20}{s^{-1}}$) ile de
+tekrarlanmıştır.
+
+\begin{table}[H]
+  \centering
+  \caption{Tekil nokta geçişleri (\texttt{results/task7\_summary.csv}). Hız oranı
+  $\max |\dot q_i|/\dot q_{i,\max}$; $\Delta q_1$ J1'in toplam dönüşü.}
+  \label{tab:tekil}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{cllccccc}
+    \toprule
+    $d$ [m] & Geri besleme & Çözüm & $\max\kappa(\vect{J})$ & Hız oranı & Sınır üstü [s] & En büyük hata [m] & $\Delta q_1$ [rad] \\
+    \midrule
+    0.05 & açık çevrim & $\vect{J}^{-1}$ & 69 & 0.65 & 0 & $3.16\times10^{-4}$ & $-2.653$ \\
+    0.05 & açık çevrim & DLS & 87 & 0.49 & 0 & $3.03\times10^{-2}$ & $-2.599$ \\
+    0.01 & açık çevrim & $\vect{J}^{-1}$ & 355 & 3.31 & 0.159 & $4.20\times10^{-4}$ & $-3.044$ \\
+    0.01 & açık çevrim & DLS & $1.1\times10^{5}$ & 0.12 & 0 & $1.68\times10^{-2}$ & $-0.002$ \\
+    0.001 & açık çevrim & $\vect{J}^{-1}$ & 4483 & 41.8 & 0.052 & $4.54\times10^{-4}$ & $-3.134$ \\
+    0.001 & açık çevrim & DLS & $7.9\times10^{4}$ & 0.09 & 0 & $2.89\times10^{-3}$ & $0.000$ \\
+    \midrule
+    0.05 & CLIK & $\vect{J}^{-1}$ & 69 & 0.65 & 0 & $1.77\times10^{-5}$ & $-2.652$ \\
+    0.05 & CLIK & DLS & 70 & 0.63 & 0 & $2.81\times10^{-3}$ & $-2.652$ \\
+    0.01 & CLIK & $\vect{J}^{-1}$ & 350 & 3.27 & 0.159 & $7.80\times10^{-5}$ & $-3.042$ \\
+    0.01 & CLIK & DLS & $1.2\times10^{5}$ & 0.88 & 0 & $1.33\times10^{-2}$ & $0.100$ \\
+    0.001 & CLIK & $\vect{J}^{-1}$ & 4220 & 39.2 & 0.054 & $2.80\times10^{-4}$ & $-3.132$ \\
+    0.001 & CLIK & DLS & $4.2\times10^{4}$ & 0.09 & 0 & $1.17\times10^{-3}$ & $0.010$ \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\paragraph{Yorum.} $\vect{J}^{-1}$ ile robot yolu izler ama bunun bedeli eklem hızıdır: bilek
+merkezi eksenin yanından geçerken robotun aynı yan tarafta kalması için taban yaklaşık $\pi$
+kadar dönmek zorundadır ve bu dönüş $d$ küçüldükçe daha kısa sürede olur. J1'in hızı $d=\qty{0.05}{m}$'de
+sınırın altında kalır, $\qty{0.01}{m}$'de 3.3, $\qty{0.001}{m}$'de 41.8 katına çıkar
+(Şekil~\ref{fig:tekil1}). $\det\vect{J}$ ve manipülabilite $w=\sqrt{\det(\vect{J}\vect{J}^T)}$ geçiş anında
+en küçük, koşul sayısı $\kappa$ en büyük değerini alır.
+
+DLS hızları sınırın altında tutar (\qty{0.001}{m}'de 0.09), ama sabit $\lambda$ her zaman bir hız
+bileşenini kırpar ve açık çevrimde bu hata hiç geri alınmaz. Tekil noktadan uzakta bile
+($d=\qty{0.05}{m}$) takip hatası \qty{0.030}{m}'ye çıkar, çünkü bu yol tabanın $\approx 2.6$~rad
+hızlı dönüşünü gerektirir ve DLS bu dönüşü geciktirir. $d=0.01$ ve \qty{0.001}{m}'de DLS tabanı
+hiç döndürmez ($\Delta q_1 \approx 0$): bilek merkezi eksenin içinden geçer, kol omuz ve dirsekle
+öne--arkaya geçiş yapar; koşul sayısı bu sırada $10^5$'e kadar çıkar ama hızlar sınırlı kalır.
+CLIK aynı DLS'nin hatasını düzeltir (\qty{0.05}{m}'de 0.030'dan 0.0028~m'ye), $\vect{J}^{-1}$'in
+hız patlamasını ise değiştirmez (Şekil~\ref{fig:dls}). Sonuç: DLS'de $\lambda$ hız ile yol
+hassasiyeti arasında bir ödünleşimdir; pratikte $\lambda$ yalnızca tekilliğe yaklaşınca
+büyütülür (değişken sönüm) ve CLIK ile birlikte kullanılır.
+
+\paragraph{MATLAB uyarısı.} Tam omuz tekilliğinde $\mathrm{rcond}(\vect{J}) = 2.4\times10^{-17} < \varepsilon$
+olduğundan \texttt{J \textbackslash\ x} ``Matrix is close to singular or badly scaled''
+(\texttt{MATLAB:nearlySingularMatrix}) uyarısını verir; sonuç anlamsız derecede büyük hızlardır.
+Test yollarında en küçük rcond $6.2\times10^{-6}$'dır, yani $\varepsilon$'un çok üzerindedir ve
+MATLAB uyarmaz. Uyarı yalnızca tam tekillikte gelir; $\kappa(\vect{J})$ ise tekilliğe
+yaklaşıldığını önceden gösterir.
+
+\paragraph{RoboDK videosu.} \qty{0.001}{m}'lik açık çevrim yolları RoboDK'de oynatılmıştır.
+$\vect{J}^{-1}$ çözümünde robot bileği yavaşça çizgi boyunca taşırken $t\approx\qty{2}{s}$'de taban
+(J1) birden yaklaşık $\pi$ döner ve bilek diğer tarafa geçer; flanş yönelimini korumak için J6
+ters yönde aynı miktarda döner. DLS çözümünde taban dönmez, kol omuz ve dirseği bükerek bilek
+merkezini eksenin üzerinden geçirir ve yolun sonunda birkaç milimetrelik hata kalır.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task7_d1mm.png}
+  \caption{$d=\qty{0.001}{m}$, açık çevrim $\vect{J}^{-1}$: $\det\vect{J}$, $w$, $\kappa$ ve eklem
+  hızlarının sınıra oranı (kırmızı noktalar sınırın aşıldığı anlar).}
+  \label{fig:tekil1}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task7_d10mm.png}
+  \caption{$d=\qty{0.01}{m}$, açık çevrim $\vect{J}^{-1}$.}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task7_d50mm.png}
+  \caption{$d=\qty{0.05}{m}$, açık çevrim $\vect{J}^{-1}$.}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task7_dls.png}
+  \caption{Açık çevrimde $\vect{J}^{-1}$ ile DLS: en büyük eklem hızı oranı (üstte) ve TCP
+  konum hatası (altta).}
+  \label{fig:dls}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{task7_dls_clik.png}
+  \caption{Aynı karşılaştırma CLIK ile ($K=\qty{20}{s^{-1}}$).}
+\end{figure}
+
+\section{Kodun çalıştırılması ve yapısı}
+
+RoboDK açıkken depo kökünde:
+\begin{itemize}
+  \item \texttt{run\_scenario}: Uygulama~1 (yaklaşık \qty{2.5}{min}).
+  \item \texttt{main}: Uygulama~2, Görev~1--7 (yaklaşık \qty{3}{min}); elle müdahale gerektirmez.
+\end{itemize}
+Ödevin istediği dosyalar kökte durur:
+\begin{itemize}
+  \item \texttt{main.m}, \texttt{fk\_mdh.m}, \texttt{jacobian\_analytic.m},
+  \item \texttt{jacobian\_numeric\_robodk.m}, \texttt{jacobian\_numeric\_fd.m},
+  \item \texttt{traj\_joint.m}, \texttt{traj\_cart.m}, \texttt{singularity\_demo.m}.
+\end{itemize}
+Yardımcı fonksiyonlar
+\texttt{lib/}, görev betikleri \texttt{analysis/}, hücre \texttt{scenario/}, parametreler
+\texttt{config/project\_config.m} altındadır. Her fonksiyon girdi, çıktı ve birim açıklamasıyla
+başlar. \texttt{tests/} altındaki 73 otomatik test (\texttt{runtests('tests')}) kinematiği,
+yörüngeleri ve RoboDK ile tutarlılığı denetler.
+
+\end{document}

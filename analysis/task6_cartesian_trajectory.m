@@ -7,15 +7,15 @@ function tbl = task6_cartesian_trajectory(ctx, cfg)
 %   Output:
 %     tbl  table, one row per method (open-loop resolved rate, CLIK,
 %          robot.SolveIK at every sample): maximum and final TCP position
-%          error (mm), maximum orientation error (deg), largest joint
-%          difference from the SolveIK solution (deg) and peak
+%          error (m), maximum orientation error (rad), largest joint
+%          difference from the SolveIK solution (rad) and peak
 %          |qd_i| / qd_max_i
 %   The stroke moves the paint gun TCP 0.4 m along the base x axis, 0.45 m
 %   in front of and 0.1 m above the robot base, in 2 s (quintic s(t)). The
 %   spray points down and turns by 20 deg about the vertical axis on the way
 %   (axis-angle interpolation). The start joints come from robot.SolveIK
 %   near a hand-picked configuration. The open-loop error is computed for several
-%   sampling times; the largest Ts with an open-loop error below 1 mm is
+%   sampling times; the largest Ts with an open-loop error below 1e-3 m is
 %   used for the comparison. The CLIK result is played on the RoboDK robot.
 %   Writes results/task6_ts_study.csv, task6_methods.csv, task6_ts_study.png,
 %   task6_errors.png and task6_path_3d.png.
@@ -40,9 +40,9 @@ for k = 1:numel(TsList)
     end
 end
 Ts = max(TsList(maxErr(:, 1) < tolOpen));
-assert(~isempty(Ts), 'No sampling time in TsList keeps the open-loop error below %g mm.', tolOpen * 1000);
-writetable(table(TsList', maxErr(:, 1) * 1000, maxErr(:, 2) * 1000, ...
-    'VariableNames', {'Ts_s', 'open_loop_max_pos_err_mm', 'clik_max_pos_err_mm'}), ...
+assert(~isempty(Ts), 'No sampling time in TsList keeps the open-loop error below %g m.', tolOpen);
+writetable(table(TsList', maxErr(:, 1), maxErr(:, 2), ...
+    'VariableNames', {'Ts_s', 'open_loop_max_pos_err_m', 'clik_max_pos_err_m'}), ...
     fullfile(cfg.paths.results, 'task6_ts_study.csv'));
 
 open = traj_cart(q0, T_goal, tf, Ts, MDH, ctx.T_tool, struct('K', 0));
@@ -69,14 +69,14 @@ angErr = {open.ang_err; clik.ang_err; ikAng};
 qAll = {open.q; clik.q; qIk};
 qdAll = {open.qd; clik.qd; qdIk};
 tbl = table(method, repmat(Ts, 3, 1), [0; K; NaN], ...
-    cellfun(@(e) max(e) * 1000, posErr), cellfun(@(e) e(end) * 1000, posErr), cellfun(@(e) rad2deg(max(e)), angErr), ...
-    cellfun(@(q) rad2deg(max(abs(q - qIk), [], 'all')), qAll), cellfun(@(qd) max(max(abs(qd), [], 2) ./ qdMax), qdAll), ...
-    'VariableNames', {'method', 'Ts_s', 'K_per_s', 'max_pos_err_mm', 'final_pos_err_mm', 'max_ang_err_deg', ...
-    'max_joint_diff_to_solveik_deg', 'speed_ratio'});
+    cellfun(@(e) max(e), posErr), cellfun(@(e) e(end), posErr), cellfun(@(e) max(e), angErr), ...
+    cellfun(@(q) max(abs(q - qIk), [], 'all'), qAll), cellfun(@(qd) max(max(abs(qd), [], 2) ./ qdMax), qdAll), ...
+    'VariableNames', {'method', 'Ts_s', 'K_per_s', 'max_pos_err_m', 'final_pos_err_m', 'max_ang_err_rad', ...
+    'max_joint_diff_to_solveik_rad', 'speed_ratio'});
 writetable(tbl, fullfile(cfg.paths.results, 'task6_methods.csv'));
-fprintf('\nTask 6: Cartesian stroke, Ts = %g s (largest Ts with open-loop error < %g mm)\n', Ts, tolOpen * 1000);
-fprintf('%8s %24s %20s\n', 'Ts [s]', 'open-loop max err [mm]', 'CLIK max err [mm]');
-fprintf('%8g %24.4f %20.4f\n', [TsList', maxErr * 1000]');
+fprintf('\nTask 6: Cartesian stroke, Ts = %g s (largest Ts with open-loop error < %g m)\n', Ts, tolOpen);
+fprintf('%8s %24s %20s\n', 'Ts [s]', 'open-loop max err [m]', 'CLIK max err [m]');
+fprintf('%8g %24.3e %20.3e\n', [TsList', maxErr]');
 disp(tbl);
 assert(max(clik.pos_err) < max(open.pos_err), 'CLIK does not reduce the open-loop error.');
 assert(max(ikPos) < 1e-6, 'robot.SolveIK solutions do not reach the desired poses.');
@@ -98,13 +98,13 @@ function plot_ts_study(TsList, maxErr, tolOpen, Ts, K, fileName)
 %   K CLIK gain (1/s), fileName output image path (char)
 fig = make_figure();
 ax = axes(fig);
-loglog(ax, TsList, maxErr(:, 1) * 1000, 'o-', TsList, maxErr(:, 2) * 1000, 's-', 'LineWidth', 1.2);
+loglog(ax, TsList, maxErr(:, 1), 'o-', TsList, maxErr(:, 2), 's-', 'LineWidth', 1.2);
 hold(ax, 'on');
-yline(ax, tolOpen * 1000, 'r--');
+yline(ax, tolOpen, 'r--');
 xline(ax, Ts, 'k:');
 grid(ax, 'on');
 xlabel(ax, 'T_s [s]');
-ylabel(ax, 'max TCP position error [mm]');
+ylabel(ax, 'max TCP position error [m]');
 title(ax, 'Euler integration: error against sampling time');
 legend(ax, 'open loop (K = 0)', sprintf('CLIK (K = %g 1/s)', K), 'open-loop bound', sprintf('chosen T_s = %g s', Ts), ...
     'Location', 'southeast');
@@ -123,26 +123,26 @@ t = clik.t;
 labels = {'open loop', sprintf('CLIK, K = %g 1/s', K), 'robot.SolveIK'};
 
 ax = nexttile(layout);
-semilogy(ax, t, open.pos_err * 1000, t, clik.pos_err * 1000, t, ikPos * 1000, 'LineWidth', 1.2);
+semilogy(ax, t, open.pos_err, t, clik.pos_err, t, ikPos, 'LineWidth', 1.2);
 grid(ax, 'on');
 xlabel(ax, 't [s]');
-ylabel(ax, '|p_d - p| [mm]');
+ylabel(ax, '|p_d - p| [m]');
 title(ax, 'TCP position error');
 legend(ax, labels, 'Location', 'best');
 
 ax = nexttile(layout);
-semilogy(ax, t, rad2deg(open.ang_err), t, rad2deg(clik.ang_err), t, rad2deg(ikAng), 'LineWidth', 1.2);
+semilogy(ax, t, open.ang_err, t, clik.ang_err, t, ikAng, 'LineWidth', 1.2);
 grid(ax, 'on');
 xlabel(ax, 't [s]');
-ylabel(ax, 'angle of R_d R^T [deg]');
+ylabel(ax, 'angle of R_d R^T [rad]');
 title(ax, 'TCP orientation error');
 legend(ax, labels, 'Location', 'best');
 
 ax = nexttile(layout);
-plot(ax, t, rad2deg(clik.q - qIk), 'LineWidth', 1.2);
+plot(ax, t, clik.q - qIk, 'LineWidth', 1.2);
 grid(ax, 'on');
 xlabel(ax, 't [s]');
-ylabel(ax, 'q_{CLIK} - q_{SolveIK} [deg]');
+ylabel(ax, 'q_{CLIK} - q_{SolveIK} [rad]');
 title(ax, 'Joint difference, CLIK vs SolveIK');
 legend(ax, compose('joint %d', 1:6), 'Location', 'best');
 save_figure(fig, fileName);

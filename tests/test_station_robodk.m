@@ -43,8 +43,8 @@ end
 function testFkValidationErrorsAreTiny(testCase)
 tbl = task2_fk_validation(testCase.TestData.ctx, testCase.TestData.cfg);
 verifyGreaterThanOrEqual(testCase, height(tbl), 5);
-verifyLessThan(testCase, max([tbl.pos_err_solvefk_mm; tbl.pos_err_pose_mm]), 1e-6);
-verifyLessThan(testCase, max([tbl.ang_err_solvefk_deg; tbl.ang_err_pose_deg]), 1e-6);
+verifyLessThan(testCase, max([tbl.pos_err_solvefk_m; tbl.pos_err_pose_m]), 1e-9);
+verifyLessThan(testCase, max([tbl.ang_err_solvefk_rad; tbl.ang_err_pose_rad]), 1e-8);
 end
 
 function testRoboDKFrameJacobianMatchesGeometric(testCase)

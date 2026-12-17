@@ -6,11 +6,12 @@ function tbl = task2_fk_validation(ctx, cfg)
 %     cfg  struct from project_config
 %   Output:
 %     tbl  table, one row per configuration: RoboDK joints (deg), MDH joints
-%          (rad), TCP position from fk_mdh (m), position error (mm) and
-%          orientation error (deg) against robot.SolveFK * robot.PoseTool and
+%          (rad), TCP position from fk_mdh (m), position error (m) and
+%          orientation error (rad) against robot.SolveFK * robot.PoseTool and
 %          against robot.Pose after robot.setJoints
 %   Writes results/task2_fk_validation.csv. The robot is left at zero joints.
-%   Stops with an error if any error exceeds 1e-6 mm or 1e-6 deg.
+%   Stops with an error if a position error exceeds 1e-9 m or an orientation
+%   error 1e-8 rad.
 jointsDeg = [  0    0    0    0    0    0;
               30  -20   40   10  -30   45;
              -90   15   60  -45   60  -90;
@@ -35,17 +36,18 @@ for k = 1:n
     [dp2, da2] = pose_error(T, T_pose);
     qMdh(k, :) = q';
     tcp(k, :) = T(1:3, 4)';
-    err(k, :) = [dp1 * 1000, rad2deg(da1), dp2 * 1000, rad2deg(da2)];
+    err(k, :) = [dp1, da1, dp2, da2];
 end
 robot.setJoints(zeros(1, 6));
 
 tbl = table((1:n)', jointsDeg, qMdh, tcp, err(:, 1), err(:, 2), err(:, 3), err(:, 4), ...
     'VariableNames', {'config', 'joints_robodk_deg', 'q_mdh_rad', 'tcp_m', ...
-    'pos_err_solvefk_mm', 'ang_err_solvefk_deg', 'pos_err_pose_mm', 'ang_err_pose_deg'});
+    'pos_err_solvefk_m', 'ang_err_solvefk_rad', 'pos_err_pose_m', 'ang_err_pose_rad'});
 writetable(tbl, fullfile(cfg.paths.results, 'task2_fk_validation.csv'));
 
 fprintf('\nTask 2: fk_mdh vs RoboDK (paint gun TCP)\n');
-fprintf('%6s %12s %12s %12s %12s\n', 'config', 'SolveFK mm', 'SolveFK deg', 'Pose mm', 'Pose deg');
+fprintf('%6s %12s %12s %12s %12s\n', 'config', 'SolveFK m', 'SolveFK rad', 'Pose m', 'Pose rad');
 fprintf('%6d %12.3e %12.3e %12.3e %12.3e\n', [(1:n)', err]');
-assert(max(err(:)) < 1e-6, 'fk_mdh differs from RoboDK by more than 1e-6 mm or deg.');
+assert(max(err(:, [1 3]), [], 'all') < 1e-9 && max(err(:, [2 4]), [], 'all') < 1e-8, ...
+    'fk_mdh differs from RoboDK by more than 1e-9 m or 1e-8 rad.');
 end

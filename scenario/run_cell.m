@@ -7,9 +7,10 @@ function report = run_cell(RDK, st, cfg)
 %     cfg  struct from project_config
 %   Output:
 %     report  table, one row per motor: centre of the random spray-off
-%             window (deg of R1 joint 6 from the start of the sweep), angle where the camera found the
-%             gap (deg), painted fraction seen at the gap before and after
-%             the repaint, and the cycle time (s, simulation clock scaled)
+%             window (rad of R1 joint 6 from the start of the sweep), angle
+%             where the camera found the gap (rad), painted fraction seen at
+%             the gap before and after the repaint, and the cycle time (s,
+%             simulation clock scaled)
 %   Sequence per motor (R1 holder, R2 assembler, R3 painter):
 %     1. The input conveyor brings the housing; R1 picks it and holds it at
 %        the work point while R2 fetches a cap from the table.
@@ -90,7 +91,7 @@ D = (R + paint.standoff) * 1000;
 volume = [0 0 0, 4 0 0, 0 1 0, 1 0 0 1; 0 0 D, L * 500 + 5, 0, D, 0, 6, D, 1 0 0 1]';
 
 report = table('Size', [N 6], 'VariableTypes', repmat({'double'}, 1, 6), 'VariableNames', ...
-    {'motor', 'gap_centre_deg', 'gap_found_deg', 'paint_fraction_gap', 'paint_fraction_after', 'cycle_time_s'});
+    {'motor', 'gap_centre_rad', 'gap_found_rad', 'paint_fraction_gap', 'paint_fraction_after', 'cycle_time_s'});
 r2Holding = 0;
 dirJ6 = 1;
 for k = 1:N
@@ -138,7 +139,7 @@ for k = 1:N
     % 5. place on the output conveyor
     fprintf('Motor %d: place on the output conveyor\n', k);
     run_parallel(robots, {place_steps(k), {}, {}}, @tick);
-    report(k, :) = {k, gapStart + rad2deg(paint.gapWidth) / 2, mod(found - 180, 360), fGap, fAfter, ...
+    report(k, :) = {k, deg2rad(gapStart) + paint.gapWidth / 2, deg2rad(mod(found - 180, 360)), fGap, fAfter, ...
         toc(tCycle) * cfg.cell.simSpeed};
 end
 run_parallel(robots, {{mj(r1, home{1})}, {mj(r2, home{2})}, {}}, @tick);
@@ -333,7 +334,7 @@ st.camera.setParam('Open', '0');
             r1.MoveJ(j0 + [0 0 0 0 0 dirJ6 * angles(a)]);
             frac(a) = paint_fraction();
         end
-        fprintf('  painted fraction every %g deg: %s\n', rad2deg(paint.inspectStep), mat2str(frac, 2));
+        fprintf('  painted fraction every %.3f rad: %s\n', paint.inspectStep, mat2str(frac, 2));
         [fGap, i] = min(frac);
         found = angles(i);
         r1.MoveJ(j0 + [0 0 0 0 0 dirJ6 * found]);
@@ -344,9 +345,9 @@ st.camera.setParam('Open', '0');
         RDK.Cam2D_Snapshot(fileName, st.camera);
         img = double(imread(fileName));
         [h, w, ~] = size(img);
-        % Narrow band facing the camera (about +-12 deg of the surface), so that the
-        % 50 deg gap fills it.
-        roi = img(round(0.35 * h):round(0.65 * h), round(0.47 * w):round(0.53 * w), :);
+        % The motor axis is horizontal in the picture. Narrow band facing the camera
+        % (about +-10 deg of the surface), so that the 50 deg gap fills it.
+        roi = img(round(0.46 * h):round(0.54 * h), round(0.40 * w):round(0.60 * w), :);
         red = roi(:, :, 1) > 150 & roi(:, :, 2) < 90 & roi(:, :, 3) < 90;
         f = nnz(red) / nnz(red | sum(roi, 3) > 120);
     end

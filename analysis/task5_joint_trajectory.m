@@ -185,8 +185,8 @@ fprintf(fid, '  quintic: q = q_a + dq*(10*tau^3 - 15*tau^4 + 6*tau^5); peak qd =
 fprintf(fid, '           qdd(0) = 0, peak qdd = 5.77*dq/T^2 at tau = 0.21\n\n');
 fprintf(fid, 'Chosen durations (s): single segment %.2f, via point %.2f + %.2f\n', ...
     tSeg{1}, tSeg{3}(1), tSeg{3}(2));
-fprintf(fid, 'Largest TCP distance from the straight start-end line: single %.1f mm, via cubic %.1f mm, via quintic %.1f mm\n', ...
-    deviation * 1000);
+fprintf(fid, 'Largest TCP distance from the straight start-end line: single %.4f m, via cubic %.4f m, via quintic %.4f m\n', ...
+    deviation);
 fprintf(fid, 'The trajectories are planned in joint space (a single segment moves along a straight\n');
 fprintf(fid, 'line in q); the TCP position is the nonlinear function fk_mdh(q), so the TCP path is curved.\n');
 end
