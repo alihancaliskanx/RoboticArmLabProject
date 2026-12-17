@@ -16,7 +16,7 @@ All code works in SI units (m, rad, s). RoboDK uses mm and degrees; conversion h
 
 ## Running Part 1
 
-Start RoboDK, then in MATLAB at the repository root run `run_scenario`. It builds the cell, saves it as `istasyon.rdk` and produces `cfg.cell.nMotors` motors (3 by default, about 2.5 min at simulation speed 3). From the command line:
+Start RoboDK, then in MATLAB at the repository root run `run_scenario`. It builds the cell, saves it as `istasyon.rdk` and produces `cfg.cell.nMotors` motors (3 by default, about 3 min with the build at simulation speed 3). From the command line:
 
 ```
 matlab -batch "run_scenario"
@@ -60,7 +60,7 @@ Joint convention: the MDH model (`epson_c8_mdh`) uses the same frames as RoboDK'
 
 Each video can be produced on its own while RoboDK is being screen-recorded, from the repository root.
 
-Part 1 scenario:
+Part 1 scenario (or open `istasyon.rdk` in RoboDK and run `Main`):
 
 ```
 matlab -batch "run_scenario"
@@ -84,7 +84,7 @@ Singularity pass (Task 7):
 matlab -batch "setup_paths; cfg = project_config(); singularity_demo(open_station(cfg), cfg);"
 ```
 
-RoboDK does not draw the paint particles when the view is more than about 2 m from the part; zoom in on the work point for the Part 1 recording. The inspection camera view is docked inside the RoboDK window (a separate window would be tiled next to RoboDK by tiling window managers); its snapshots are 320x240 px.
+RoboDK draws the paint particles only on parts close to the view (about 0.7 m in the camera pictures); zoom in on the work point and the handover for the Part 1 recording. The inspection camera view is docked inside the RoboDK window (a separate window would be tiled next to RoboDK by tiling window managers); its snapshots are 320x240 px.
 
 ## Report and submission
 

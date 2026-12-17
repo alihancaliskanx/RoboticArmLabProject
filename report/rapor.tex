@@ -21,7 +21,7 @@
 \newcommand{\vect}[1]{\boldsymbol{#1}}
 
 \title{MKT401 Robotik ve Otomasyon Sistemleri\\Laboratuvar Ödevi\\[0.5em]
-\large Üç Epson C8 ile elektrik motoru montaj, boyama ve denetim hücresi}
+\large Üç Epson C8 ile elektrik motoru montaj, boyama, denetim ve paketleme hücresi}
 \author{Kocaeli Üniversitesi -- Mekatronik Mühendisliği}
 \date{Aralık 2026}
 
@@ -33,16 +33,17 @@
 \section{Giriş}
 
 Ödev iki uygulamadan oluşur. Uygulama~1'de RoboDK'de üç Epson~C8 robotun bir konveyörden gelen
-motor gövdelerini birlikte monte ettiği, boyadığı ve kamerayla denetlediği bir üretim hücresi
-kurulmuştur. Uygulama~2'de bu hücredeki boyama robotu (R3, uç işlevci boya tabancası) MATLAB
+motor gövdelerini birlikte monte ettiği, boyadığı, kamerayla denetlediği ve paletteki kutulara
+paketlediği bir üretim hücresi kurulmuştur. Uygulama~2'de bu hücredeki boyama robotu (R3, uç işlevci boya tabancası) MATLAB
 ile kinematik olarak analiz edilmiş ve RoboDK'de sürülmüştür. Simulink kullanılmamıştır.
 
-Yazılım ortamı MATLAB R2026b, RoboDK~6.0.6 ve RoboDK API for MATLAB'dir. Hücre ve bütün
-analizler MATLAB betikleriyle API üzerinden sürülür:
+Yazılım ortamı MATLAB R2026b, RoboDK~6.0.6 ve RoboDK API for MATLAB'dir. İki uygulama da
+RoboDK açıkken tek komutla çalışır:
 
 \begin{itemize}
-  \item \texttt{run\_scenario.m}: Uygulama~1. İstasyonu kurar, \texttt{istasyon.rdk} olarak kaydeder
-        ve üç motoru baştan sona üretir (tek komut).
+  \item \texttt{run\_scenario.m}: Uygulama~1. İstasyonu RoboDK programlarıyla kurar,
+        \texttt{istasyon.rdk} olarak kaydeder ve \texttt{Main} programıyla üç motoru baştan sona
+        üretir. Kaydedilen istasyon MATLAB olmadan da çalışır (\texttt{Main} → Run).
   \item \texttt{main.m}: Uygulama~2. Görev~1--7'yi sırayla çalıştırır; tablo ve grafikleri
         \texttt{results/} klasörüne yazar.
 \end{itemize}
@@ -55,19 +56,28 @@ açıları derece olarak alıp verir; dönüşüm yalnızca RoboDK sınırında,
 
 \subsection{Senaryo}
 
-Hücrede küçük bir elektrik motorunun gövdesi (silindir, $R=\qty{0.045}{m}$, $L=\qty{0.12}{m}$)
-kapak ve iki vida ile kapatılır, boyanır, boya kalitesi kamerayla kontrol edilir, eksik boyanan
-bölge yeniden boyanır ve motor çıkış konveyörüyle hücreden çıkar. Hücrede üç Epson~C8 robot,
-iki konveyör, kapak masası, uyarı lambası ve sabit bir kamera vardır
-(Şekil~\ref{fig:hucre}, Tablo~\ref{tab:yerlesim}).
+Hücrede küçük bir DC motor (RS-755) gövdesine arka kapak takılır ve iki cıvatayla sıkılır, gövde
+boyanır, boya kalitesi kamerayla kontrol edilir, eksik boyanan bölge yeniden boyanır ve motor
+paletteki bir kutuya yatırılarak paketlenir. Hücrede üç Epson~C8 robot, biri motor gövdelerini
+diğeri kapakları getiren iki konveyör, kutularıyla bir palet, uyarı lambası ve sabit bir kamera
+vardır (Şekil~\ref{fig:hucre}, Tablo~\ref{tab:yerlesim}).
+
+Motor modeli GrabCAD'deki RS-755 DC motor STEP modelidir (\nolinkurl{assets/parts/RS755-21B.STEP});
+hücreye iki kat ölçekle alınmıştır. Bu modeli \nolinkurl{tools/make_motor_parts.m} betiği
+RoboDK'de üçgenlere böler, gövde ile arka kapağın birleştiği yerden ikiye ayırır ve
+kapaktaki iki vida deliğini kapağın $x$ eksenine getirir. Gövdenin çapı \qty{0.088}{m}, ön
+yüzden açık uca boyu \qty{0.070}{m}'dir; mil ön yüzden \qty{0.064}{m} çıkar. Arka kapağın çapı
+\qty{0.083}{m}, boyu \qty{0.049}{m}'dir; terminaller arka yüzden \qty{0.018}{m} çıkar.
 
 \begin{figure}[H]
   \centering
   \includegraphics[width=0.49\linewidth]{hucre_izometrik.png}\hfill
   \includegraphics[width=0.49\linewidth]{hucre_on.png}
-  \caption{Hücre. Önde giriş (solda) ve çıkış (sağda) konveyörü; ortada R1 (tutucu), arkada R2
-  (tutucu ve tornavida), sağda R3 (boya tabancası). Solda direk üzerindeki sabit kamera, sağ
-  arkada kapak masası ve uyarı lambası. Çıkış konveyöründe bitmiş üç motor.}
+  \caption{Hücre. Solda giriş konveyörü (motor gövdeleri), arkada R2'nin kapak konveyörü; önde R1
+  (tutucu), arkada R2 (tutucu ve tornavida), sağda R3 (boya tabancası); ortada direk üzerindeki
+  sabit kamera, sağda uyarı lambası, önde palet ve kutular. Sol: bitiş, üç motor kutularında
+  (RoboDK boya parçacıklarını uzaktan çizmez). Sağ: boyama sırasında; giriş bandında sıradaki
+  gövdeler bekler.}
   \label{fig:hucre}
 \end{figure}
 
@@ -80,14 +90,16 @@ iki konveyör, kapak masası, uyarı lambası ve sabit bir kamera vardır
     \toprule
     Eleman & Konum & Yönelim / not \\
     \midrule
-    R1 Holder (Epson C8) & $(0,\ 0,\ 0)$ & $R_z(-\pi/2)$: kablo kutusu giriş bandının tersine bakar \\
+    R1 Holder (Epson C8) & $(0,\ 0,\ 0)$ & $R_z(-\pi/2)$; bekleme duruşu $q_1=-\pi/2$: kol paletten uzakta \\
     R2 Assembler (Epson C8) & $(0,\ 1.40,\ 0)$ & $R_z(\pi)$ \\
     R3 Painter (Epson C8) & $(1.15,\ 0.62,\ 0)$ & $R_z(\pi/2)$ \\
     Çalışma noktası (motor merkezi) & $(0,\ 0.62,\ 0.75)$ & motor ekseni $+y$ yönünde \\
-    Giriş konveyörü & çerçeve $(-2.13,\ -0.84,\ 0)$ & bant yüksekliği 0.3665, parça şeridi $y=-0.40$ \\
-    Çıkış konveyörü & çerçeve $(0.06,\ -0.84,\ 0)$ & aynı hat, bantlar arası boşluk yaklaşık 0.035 \\
-    Kapak masası & merkez $(0.40,\ 1.65)$ & üst yüzey 0.50 \\
-    Sabit kamera & $(-0.60,\ 0.62,\ 0.75)$ & $+x$ yönüne bakar, 640$\times$480 piksel \\
+    Devir noktası (motor merkezi) & $(0,\ 0.58,\ 0.45)$ & R1 ve R2'nin birlikte eriştiği bölge \\
+    Giriş konveyörü & çerçeve $(-2.13,\ -0.84,\ 0)$ & bant yüksekliği 0.3665, alma noktası $(-0.18,\ -0.40)$ \\
+    Kapak konveyörü & çerçeve $(-2.26,\ 0.96,\ 0)$ & alma noktası $(-0.50,\ 1.40)$; bant ucu R2 tabanından 0.08 uzakta \\
+    Palet ($0.40\times0.60\times0.144$) & merkez $(0.60,\ 0)$ & giriş bandının ucundan uzakta \\
+    Kutular ($0.23\times0.16\times0.10$) & $(0.525,\ -0.18 / 0 / 0.18)$ & paletin R1'e yakın kenarında \\
+    Sabit kamera & $(-0.60,\ 0.62,\ 0.75)$ & $+x$ yönüne bakar, 320$\times$240 piksel \\
     Uyarı lambası & $(0.75,\ 1.20)$ & boyama sırasında kırmızı \\
     \bottomrule
   \end{tabularx}
@@ -108,7 +120,7 @@ tanımlıdır (Tablo~\ref{tab:tcp}); RoboDK'deki araçlar bu dönüşümlerle ol
     \toprule
     Robot & Uç işlevci & $^6\vect{T}_{\mathrm{tool}}$ \\
     \midrule
-    R1 Holder & paralel tutucu & $D_z(0.10)$: parmakların ortası \\
+    R1 Holder & paralel tutucu & $D_z(0.14)$: motorun ön yüzü; mil parmakların arasında kalır \\
     R2 Assembler & çift kafa: tutucu & $D_z(0.11)$ \\
                  & çift kafa: tornavida & $D(0.08,\ 0,\ 0.12)$: uç, tutucu TCP'sinden 0.01 ileride \\
     R3 Painter & boya tabancası (RoboDK kütüphanesi) & $D(0.05,\ 0,\ 0.45)\,R_y(\pi/6)$ \\
@@ -116,83 +128,112 @@ tanımlıdır (Tablo~\ref{tab:tcp}); RoboDK'deki araçlar bu dönüşümlerle ol
   \end{tabularx}
 \end{table}
 
-R2'nin çift kafasında tornavida, tutucunun yanında ve ondan yalnızca \qty{0.01}{m} ileride
-durur. Parmaklar vida sıkarken kapağın dışında kalacak biçimde ($\pm y$) yerleştirilmiştir;
-kapak alınırken tornavida ucu masaya değmez.
+R1'in parmakları \qty{0.020}{m} genişliğindedir ve gövdeyi ön yüzden \qty{0.030}{m} derinliğe
+kadar kavrar. Boya ön yüzden \qty{0.025}{m} sonra başlar. Boyamadan sonraki bütün tutuşlar
+(R2'nin kapaktan, R1'in ön uçtaki banttan tutması) boyasız yüzeydedir; hiçbir robot boyalı
+yüzeye dokunmaz. R2'nin çift kafasında tornavida, tutucunun yanında ve ondan yalnızca
+\qty{0.01}{m} ileride durur; tutucunun parmakları kapağı yanlardan kavrar.
 
 \subsection{Akış ve robotlar arası iş birliği}
 
-Her motor beş aşamadan geçer. Motor gövdesi R1'in tutucusundan alındığı andan çıkış
-konveyörüne bırakılana kadar R1'de kalır; diğer robotlar motor üzerinde R1 onu tutarken ve
-döndürürken çalışır.
+Her motor altı aşamadan geçer (Şekil~\ref{fig:devir}):
 
 \begin{enumerate}
-  \item \textbf{Alma ve tutma.} Giriş konveyörü gövdeleri alma noktasına taşır. R1 gövdeyi alır
-        ve çalışma noktasında, açık ucu R2'ye bakacak biçimde tutar. Aynı anda R2 masadan bir
-        kapak alır.
-  \item \textbf{Montaj.} R2 kapağı R1'in tuttuğu gövdeye bastırır, tornavida kafasına geçer ve
-        iki vidayı sıkar. Bu sırada R3 boyama konumuna yaklaşır.
+  \item \textbf{Besleme.} Giriş konveyörü gövdeleri açık uçları üzerinde dik olarak alma noktasına,
+        kapak konveyörü kapakları R2'nin alma noktasına taşır.
+  \item \textbf{Alma ve tutma.} R1 gövdeyi ön ucundan alır ve çalışma noktasında, açık ucu R2'ye
+        bakacak biçimde tutar. R2 bandından bir kapak alır.
+  \item \textbf{Montaj.} R2 kapağı R1'in tuttuğu gövdeye bastırır, tornavida kafasına geçer ve iki
+        cıvatayı kapaktaki deliklere sıkar. Bu sırada R3 boyama konumuna yaklaşır.
   \item \textbf{Boyama.} Uyarı lambası kırmızı yanar. R1 motoru J6 ekseni etrafında tam tur
         döndürür, R3 tabancayı sabit tutarak boyar. Tabanca rastgele seçilen \qty{0.873}{rad}'lık
         ($50^\circ$) bir aralıkta kapanır; böylece motorda boyasız bir şerit kalır (gerçek
-        hücredeki tıkanma veya boya kesilmesinin benzetimi). Bu sırada R2 bir sonraki kapağı
-        getirir, giriş konveyörü bir sonraki gövdeyi alma noktasına taşır.
+        hücredeki tıkanma veya boya kesilmesinin benzetimi).
   \item \textbf{Denetim ve onarım.} R1 motoru sabit kameranın önünde \qty{0.349}{rad}'lık
         ($20^\circ$) adımlarla döndürür; her açıda bir görüntü alınır. En az boyanın görüldüğü
         açı boyasız şeridi verir. R1 şeridi tabancaya çevirir, R3 şeridin merkezinin
         $\pm\qty{0.61}{rad}$ ($\pm35^\circ$) çevresini yeniden boyar, kamera sonucu tekrar ölçer.
-  \item \textbf{Bırakma.} R3 bekleme konumuna çekilir. R1 motoru önce kendine doğru çeker,
-        sonra çıkış konveyörüne bırakır; konveyör motoru hücreden taşır.
+  \item \textbf{Devir ve paketleme.} R3 bekleme konumuna çekilir. R1 motoru devir noktasına indirir.
+        R2 motoru kapaktan tutar ve R1'in parmaklarından eksen boyunca \qty{0.05}{m} çeker. R1
+        motoru bu kez yukarıdan, ön uçtaki boyasız banttan (ön yüzden 0.002--\qty{0.022}{m})
+        kavrar; R2 bırakıp çekilir ve sıradaki kapağı almaya gider. R1 motoru paletteki kutusuna,
+        kapağı R1'e bakacak biçimde yatay bırakır ve bütün motorlar bitince paletten uzaktaki
+        bekleme duruşuna döner; palet forklift veya transpaletle alınabilir.
 \end{enumerate}
 
-Robotlar eş zamanlı çalışır: her robotun kendi komut kuyruğu vardır; komutlar engellemeyen
-\texttt{MoveJ}/\texttt{MoveL} ile gönderilir ve robot boşaldığında (\texttt{robot.Busy()})
-sıradaki komut verilir (\texttt{scenario/run\_parallel.m}). Konveyörler parçaları her döngüde
-benzetim zamanına göre \qty{0.25}{m/s} hızla ilerletir.
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{devir.png}
+  \caption{Devir ve paketleme. R1'in eksenel tutuşuyla motor kutuya yatırılamaz: parmaklar ve
+  tutucu gövdesi kutunun duvarına çarpar. R2'nin yardımıyla tutuş motorun eksenine dik hâle
+  getirilir.}
+  \label{fig:devir}
+\end{figure}
 
 Ödev metnindeki uygun olmayan örnekte bir robot parçayı tek başına alıp işler ve bırakır. Bu
-hücrede hiçbir montaj veya boyama işlemi tek robotla yapılmaz: kapak ve vidalar ancak R1 gövdeyi tutarken takılır,
-boyama ve onarım ancak R1 motoru tabancanın önünde döndürürken yapılır, denetimde kamerayı
-R1'in döndürmesi besler. Parça robotlar arasında fikstür veya ara konveyörle değil, tutulurken
-paylaşılır.
+hücrede hiçbir montaj veya boyama işlemi tek robotla yapılmaz: kapak ve cıvatalar ancak R1 gövdeyi
+tutarken takılır, boyama ve onarım ancak R1 motoru tabancanın önünde döndürürken yapılır,
+denetimde kamerayı R1'in döndürmesi besler. Devirde iki robot motoru birlikte tutar ve R1'in
+tutuşu R2'nin yardımıyla değiştirilir; parça robotlar arasında fikstür veya ara konveyörle değil,
+tutulurken paylaşılır.
 
 \subsection{Kamera ile denetim}
 
 Kamera sabittir ve çalışma noktasına bakar. Her görüntüde, motor yüzeyinin kameraya dik baktığı
-dar bir yatay bantta (görüntü yüksekliğinin \%8'i, yüzeyde yaklaşık $\pm\qty{0.17}{rad}$) kırmızı
-piksellerin aydınlık piksellere oranı hesaplanır. Boyalı yüzeyde oran yaklaşık 0.9, boyasız
-şeritte 0.0--0.16 çıkar; en küçük oranın açısı şeridi verir. Kamera motorun tabancaya göre
-karşı tarafını gördüğü için şeridin tabanca açısı bulunan açıdan $\pi$ farklıdır.
-Şekil~\ref{fig:kamera} kamera görüntüsünü, Şekil~\ref{fig:tarama} bir motorun farklı
-açılardaki görüntülerini gösterir.
+dar bir bantta (görüntü yüksekliğinin \%8'i ve genişliğinin ortadaki \%12'si; bant R1'in
+parmakları ile kapak arasındaki gövdede kalır) kırmızı piksellerin aydınlık piksellere oranı
+hesaplanır. Boyalı yüzeyde oran 0.93--1.00, boyasız şeritte 0.0--0.22 çıkar; en küçük oranın
+açısı şeridi verir. Kamera motorun tabancaya göre karşı tarafını gördüğü için şeridin tabanca
+açısı bulunan açıdan $\pi$ farklıdır. Şekil~\ref{fig:kamera} kameranın boyama sırasındaki
+görüntüsünü, Şekil~\ref{fig:tarama} bir motorun farklı açılardaki görüntülerini gösterir.
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.48\linewidth]{kamera_goruntusu.png}
-  \caption{Sabit kameranın görüntüsü: R1'in tuttuğu boyanmış motor (kapak solda). Arka planda R3
-  ve tabancanın püskürtme konisi.}
+  \includegraphics[width=0.55\linewidth]{kamera_goruntusu.png}
+  \caption{Sabit kameranın görüntüsü (boyama sırasında): R1 motoru tutar (sarı parmaklar sağda),
+  motorun arkasında R3'ün püskürtme konisi, solda arka kapak.}
   \label{fig:kamera}
 \end{figure}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.85\linewidth]{bosluk_tarama.png}
-  \caption{Bir motorun kameranın önünde döndürülmesi: her karede dönüş açısı ve ölçülen
-  boyalı oran. Boyasız şerit 210--240$^\circ$ ($3.67$--$\qty{4.19}{rad}$) arasında görünür.}
+  \includegraphics[width=\linewidth]{bosluk_tarama.png}
+  \caption{Motor~1'in kameranın önünde döndürülmesi (0--$320^\circ$) ve her karede ölçülen boyalı
+  oran. Boyasız şerit $220^\circ$ karesinde (oran 0.16) görünür; şeridin tabancaya göre açısı
+  $220^\circ-180^\circ=40^\circ$ (\qty{0.698}{rad}).}
   \label{fig:tarama}
 \end{figure}
 
 \subsection{Uygulama ayrıntıları}
 
 \begin{itemize}
-  \item \textbf{Ters kinematik konfigürasyonu.} Bir poz hedefiyle verilen \texttt{MoveJ}'de RoboDK
-        bazı hedeflerde arkaya uzanan, dirseği aşağıda çözümleri seçti; R2 bu çözümde
-        tornavidasını kendi ön koluna çarptı. Hücre bu yüzden hedefin bütün çözümlerini
-        (\texttt{SolveIK\_All}) alır ve önde, dirsek yukarıda olan çözümlerden mevcut eklemlere
-        en yakın olanı seçer (\texttt{run\_cell/front\_joints}).
+  \item \textbf{RoboDK programları.} Hücre RoboDK programlarıyla çalışır; \texttt{run\_scenario}
+        bunları MATLAB'den üretir (\texttt{scenario/build\_programs.m}). Her robot ve konveyörün
+        kendi programı vardır; \texttt{Main} programı hücreyi başa alır ve diğerlerini paralel
+        iş parçacıkları olarak başlatır. Programlar birbirini benzetimdeki dijital sinyallerle bekler
+        (ör. \texttt{HELD\_k}: R1 gövdeyi tutuyor, \texttt{TAKEN\_k}: R2 motoru aldı). Parça bağlama,
+        boya tabancası ve kamera gibi olayları istasyondaki Python betiği
+        (\texttt{scenario/cell\_events.py}) yürütür. Kaydedilen istasyon MATLAB olmadan da çalışır:
+        \texttt{Main} → Run.
+  \item \textbf{Durdurma ve sürdürme.} \texttt{Main}'in yanındaki \texttt{Stop}, \texttt{Resume}
+        ve \texttt{Reset} öğeleri çalışmayı her an denetler. Her hareketten önce \texttt{RUN} sinyali
+        beklenir; \texttt{Stop} hücreyi sürmekte olan hareketlerden sonra durdurur, \texttt{Resume}
+        kaldığı yerden sürdürür (hiçbir program çalışmıyorsa \texttt{Main}'i baştan başlatır),
+        \texttt{Reset} bütün programları sonlandırıp parçaları ve robotları başa alır. RoboDK'de
+        bir program öğesi bir robota bağlıdır ve başlatılınca o robotun çalışan programını keser;
+        bu yüzden bu üç öğe Python betiğidir.
+  \item \textbf{Ters kinematik ve erişim.} Hedefler eklem hedefi olarak saklanır: hücre her pozun
+        bütün çözümlerini (\texttt{SolveIK\_All}) alır ve önde, dirsek yukarıda olan çözümlerden
+        bir önceki hedefe en yakın olanı seçer; böylece her çalışma aynı kol konfigürasyonlarını
+        kullanır. Palet, kutu, kapak alma ve devir noktalarının yeri erişim taramalarıyla
+        seçilmiştir. Hedeflerde eklem sınırlarına kalan en küçük pay R2'de \qty{0.47}{rad},
+        R3'te \qty{0.61}{rad}'dır; R1'in devir pozunda J3 alt sınırına yalnızca \qty{0.10}{rad}
+        kalır (motor alçakta ve tabana yakın, araç yatay). Bütün doğrusal hareketler RoboDK'nin
+        \texttt{MoveL\_Test}'i ile sınanır; R1'in devirde geri çekilmesi J3 sınırına takıldığı için
+        motoru R2 çeker.
   \item \textbf{Çarpışma denetimi.} Üç motorluk çalışma RoboDK'nin çarpışma denetimi açıkken
-        ikinci bir API bağlantısından izlendi: hiçbir parça çifti çakışmadı. Uygulama~2'nin
-        yörünge oynatmaları da hücre içinde çarpışmasızdır.
+        ikinci bir API bağlantısından izlendi: hiçbir parça çifti çakışmadı. \texttt{run\_scenario}
+        çalışmanın sonunda her gövde ve kapağın kendi kutusunda olduğunu da denetler.
   \item \textbf{Yerleşim ölçümleri.} Konveyör modelinin çerçevesi bandın bir kenarındadır;
         bant yüzeyinin konumu ve genişliği (\qty{0.60}{m}), C8 tabanının arkadaki kablo
         kutusu (\qty{0.26}{m}) RoboDK'de ışın izleme (\texttt{Collision\_Line}) ile ölçülerek
@@ -204,8 +245,8 @@ açılardaki görüntülerini gösterir.
 Tablo~\ref{tab:senaryo} \texttt{run\_scenario}'nun ürettiği \texttt{results/scenario\_report.csv}
 dosyasını gösterir. Kamera boyasız şeridin merkezini üç motorda da \qty{0.16}{rad}'dan
 ($9^\circ$) küçük hatayla, yani tarama adımının yarısı içinde bulmuştur. Onarımdan sonra
-şeritteki boyalı oran 0.88--0.93'e çıkar. Üç motor RoboDK benzetim hızı 3 ile yaklaşık
-\qty{140}{s}'de üretilir.
+şeritteki boyalı oran 0.99--1.00'a çıkar. Üç motor RoboDK benzetim hızı 3 ile yaklaşık
+\qty{2}{min}'de üretilir ve paketlenir.
 
 \begin{table}[H]
   \centering
@@ -216,14 +257,15 @@ dosyasını gösterir. Kamera boyasız şeridin merkezini üç motorda da \qty{0
     \toprule
     Motor & Şerit merkezi [rad] & Bulunan [rad] & Oran (şerit) & Oran (onarım sonrası) & Çevrim süresi [s] \\
     \midrule
-    1 & 0.849 & 0.698 & 0.157 & 0.928 & 130.5 \\
-    2 & 4.656 & 4.538 & 0.087 & 0.884 & 123.4 \\
-    3 & 2.808 & 2.793 & 0.000 & 0.900 & 114.9 \\
+    1 & 0.849 & 0.698 & 0.158 & 1.000 & 98.5 \\
+    2 & 4.656 & 4.538 & 0.094 & 0.999 & 96.2 \\
+    3 & 2.808 & 2.793 & 0.000 & 0.994 & 100.0 \\
     \bottomrule
   \end{tabular}}
 \end{table}
 
-Çevrim süresi benzetim saatine göredir (gerçek süre $\times$ benzetim hızı).
+Çevrim süresi, motorun girişten alınmasından kutuya bırakılmasına kadar benzetim saatine göredir
+(gerçek süre $\times$ benzetim hızı).
 
 \section{Uygulama 2 -- R3'ün kinematik analizi}
 
@@ -630,7 +672,7 @@ merkezini eksenin üzerinden geçirir ve yolun sonunda birkaç milimetrelik hata
 
 RoboDK açıkken depo kökünde:
 \begin{itemize}
-  \item \texttt{run\_scenario}: Uygulama~1 (yaklaşık \qty{2.5}{min}).
+  \item \texttt{run\_scenario}: Uygulama~1 (yaklaşık \qty{3}{min}: kurulum ve üç motor).
   \item \texttt{main}: Uygulama~2, Görev~1--7 (yaklaşık \qty{3}{min}); elle müdahale gerektirmez.
 \end{itemize}
 Ödevin istediği dosyalar kökte durur:
@@ -641,8 +683,9 @@ RoboDK açıkken depo kökünde:
 \end{itemize}
 Yardımcı fonksiyonlar
 \texttt{lib/}, görev betikleri \texttt{analysis/}, hücre \texttt{scenario/}, parametreler
-\texttt{config/project\_config.m} altındadır. Her fonksiyon girdi, çıktı ve birim açıklamasıyla
-başlar. \texttt{tests/} altındaki 73 otomatik test (\texttt{runtests('tests')}) kinematiği,
+\texttt{config/project\_config.m}, teslim paketi ve motor parçalarının üretimi \texttt{tools/}
+altındadır. Her fonksiyon girdi, çıktı ve birim açıklamasıyla
+başlar. \texttt{tests/} altındaki 76 otomatik test (\texttt{runtests('tests')}) kinematiği,
 yörüngeleri ve RoboDK ile tutarlılığı denetler.
 
 \end{document}
