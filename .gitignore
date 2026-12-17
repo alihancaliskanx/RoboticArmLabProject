@@ -13,3 +13,4 @@ report/*.out
 report/*.toc
 /*.zip
 __pycache__/
+report/rapor.pdf
