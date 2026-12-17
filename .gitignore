@@ -12,3 +12,4 @@ report/*.log
 report/*.out
 report/*.toc
 /*.zip
+__pycache__/
