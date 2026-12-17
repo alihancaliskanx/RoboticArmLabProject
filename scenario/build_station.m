@@ -11,7 +11,8 @@ function station = build_station(RDK, cfg)
 %     assemblerTool, driverTool   R2 dual head: gripper and screwdriver TCPs
 %     tool                        R3 paint gun (also station.tool for Part 2)
 %     robot                       R3, the robot analysed in Part 2
-%     conveyorIn, conveyorOut     belt conveyors (1-axis mechanisms that carry the parts)
+%     conveyorIn, conveyorAssembler  belt conveyors for the housings and the caps
+%                                 (1-axis mechanisms that carry the parts)
 %     lamp                        warning lamp head, grey when off
 %     camera                      fixed 2D camera looking at the work point along +x
 %   Every robot uses the world frame as reference and its end effector as
@@ -45,7 +46,7 @@ grip = station.holder.AddTool(pose_si2rdk(cfg.robots.holder.toolPose), cfg.robot
 add_geometry(RDK, geomDir, grip, 'box', [80 80 60], pose_trans([0 0 0.002]), [0.25 0.25 0.28 1]);
 fingerLength = (cfg.robots.holder.toolPose(3, 4) + cfg.cell.motor.grip - 0.05) * 1000;
 for s = [-1 1]
-    add_geometry(RDK, geomDir, grip, 'box', [14 40 fingerLength], pose_trans([s * (rMotor + 9) / 1000 0 0.05]), [0.85 0.65 0.1 1]);
+    add_geometry(RDK, geomDir, grip, 'box', [14 20 fingerLength], pose_trans([s * (rMotor + 9) / 1000 0 0.05]), [0.85 0.65 0.1 1]);
 end
 station.holderTool = grip;
 
@@ -66,10 +67,22 @@ station.holder.setPoseTool(station.holderTool);
 station.painter.setPoseTool(gun);
 
 station.conveyorIn = add_conveyor(RDK, cfg, world, 'Conveyor In', cfg.cell.conveyorIn);
-station.conveyorOut = add_conveyor(RDK, cfg, world, 'Conveyor Out', cfg.cell.conveyorOut);
+station.conveyorAssembler = add_conveyor(RDK, cfg, world, 'Conveyor Assembler', cfg.cell.conveyorAssembler);
 
-t = cfg.cell.capTable;
-add_object(RDK, geomDir, world, 'Cap Table', 'box', t.size * 1000, pose_trans([t.centre; 0]), [0.45 0.35 0.25 1]);
+% Pallet from boards and blocks (mm): bottom boards, 3 x 3 blocks, stringers,
+% top deck. The boxes for the finished motors stand on it.
+p = cfg.cell.pallet;
+s = p.size * 1000;
+[bx, by] = meshgrid([-1 0 1] * (s(1) / 2 - 50), [-1 0 1] * (s(2) / 2 - 50));
+rails = [-1 0 1]' * (s(2) / 2 - 50);
+deck = linspace(-1, 1, 5)' * (s(2) / 2 - 30);
+x0 = -s(1) / 2;
+x1 = s(1) / 2;
+boards = [repmat(x0, 3, 1), rails - 50, zeros(3, 1), repmat(x1, 3, 1), rails + 50, repmat(22, 3, 1);
+    bx(:) - 50, by(:) - 50, repmat(22, 9, 1), bx(:) + 50, by(:) + 50, repmat(s(3) - 44, 9, 1);
+    repmat(x0, 3, 1), rails - 50, repmat(s(3) - 44, 3, 1), repmat(x1, 3, 1), rails + 50, repmat(s(3) - 22, 3, 1);
+    repmat(x0, 5, 1), deck - 30, repmat(s(3) - 22, 5, 1), repmat(x1, 5, 1), deck + 30, repmat(s(3), 5, 1)];
+add_object(RDK, geomDir, world, 'Pallet', 'cuboids', boards, pose_trans([p.centre; 0]), [0.76 0.6 0.42 1]);
 
 lampBase = [cfg.cell.lamp; 0];
 add_object(RDK, geomDir, world, 'Lamp Pole', 'box', [40 40 1300], pose_trans(lampBase), [0.3 0.3 0.3 1]);
@@ -88,6 +101,17 @@ station.camera.setParam('Open', '0');
 
 station.robot = station.painter;
 build_programs(RDK, station, cfg);
+% Only the equipment is shown: robot flanges, frame axes, tool and camera frames
+% and targets are hidden.
+for robot = RDK.ItemList(RDK.ITEM_TYPE_ROBOT)
+    robot{1}.setVisible(1, RDK.VISIBLE_ROBOT_DEFAULT - RDK.VISIBLE_ROBOT_FLANGE);
+end
+for item = [RDK.ItemList(RDK.ITEM_TYPE_FRAME), RDK.ItemList(RDK.ITEM_TYPE_TOOL), RDK.ItemList(RDK.ITEM_TYPE_CAMERA)]
+    item{1}.setVisible(1, 0);
+end
+for target = RDK.ItemList(RDK.ITEM_TYPE_TARGET)
+    target{1}.setVisible(0);
+end
 RDK.Save(cfg.paths.station);
 end
 

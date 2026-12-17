@@ -5,14 +5,17 @@ function build_programs(RDK, st, cfg)
 %     RDK  Robolink object
 %     st   struct from build_station (robots, tools, conveyors, world frame)
 %     cfg  struct from project_config
-%   Adds the parts (housings on the input belt, caps on the table, hidden
-%   screws), one program per robot and conveyor, the station script
-%   cell_events and the program Main. Main resets the cell with
+%   Adds the parts (housings on the input belt, caps on the assembler belt, hidden
+%   screws, boxes on the pallet), one program per robot and conveyor, the station script
+%   cell_events, the program Main and the Python items Stop, Resume and Reset.
+%   Main resets the cell with
 %   cell_events(reset) and starts the other programs as parallel threads, so
 %   the cell runs from RoboDK alone (right click Main, Run). The programs wait
 %   for each other through simulated digital signals, one set per motor k:
 %     IN_k         input belt brought housing k to the pick point
 %     PICKED_k     R1 lifted housing k off the belt
+%     CAP_IN_k     assembler belt brought cap k to the R2 pick point
+%     CAP_PICKED_k R2 lifted cap k off the belt
 %     HELD_k       R1 holds housing k at the work point
 %     ASSEMBLED_k  R2 fitted the cap and both screws and moved away
 %     GUN_k        R3 at the paint pose
@@ -21,7 +24,12 @@ function build_programs(RDK, st, cfg)
 %     GUN2_k       R3 at the paint pose again
 %     REPAINTED_k  R1 finished the repaint
 %     PARKED_k     R3 left the work point
-%     PLACED_k     R1 put motor k on the output belt
+%     HANDOVER_k   R1 brought motor k to the handover point
+%     TAKEN_k      R2 holds motor k by its cap and pulled it out of the R1 fingers
+%     REGRIPPED_k  R1 holds motor k again, from above
+%     RELEASED_k   R2 let go of motor k and moved away
+%     PLACED_k     R1 put motor k into box k on the pallet
+%     DONE_1       R1 packed the last motor and went home
 %   All targets are joint targets from front, elbow-up IK solutions, so every
 %   run uses the same arm configurations. The data cell_events needs is
 %   stored as station parameters in RoboDK units (mm, deg).
@@ -37,10 +45,9 @@ G = mot.grip;
 M = cfg.cell.workPoint;
 belt = cfg.cell.beltHeight;
 yIn = cfg.cell.conveyorIn(2, 4) + cfg.cell.beltLane;
-yOut = cfg.cell.conveyorOut(2, 4) + cfg.cell.beltLane;
+yCap = cfg.cell.conveyorAssembler(2, 4) + cfg.cell.beltLane;
 N = cfg.cell.nMotors;
 paint = cfg.cell.paint;
-tab = cfg.cell.capTable;
 spacing = cfg.cell.partSpacing;
 down = [0; 0; -1];
 up = @(T, d) pose_trans(d) * T;
@@ -51,32 +58,46 @@ grip1 = cfg.robots.holder.toolPose;
 grip2 = cfg.robots.assembler.toolPose;
 driver = cfg.robots.assembler.driverPose;
 gun = cfg.robots.painter.toolPose;
+home1 = rad2deg(cfg.robots.holder.home);
 jointSpeed = 150;
 
 % Poses (m): R1 holds the motor axis along +y with the open end towards R2.
 % The camera and the gun aim at the middle of the housing between the R1
-% fingers and the cap. The terminals behind the cap keep the finished motor
-% from standing on its rear face, so it is laid down on the output belt.
+% fingers and the cap. After the repaint R1 brings the motor down to the
+% handover point. R2 takes it by the cap and pulls it 50 mm out of the R1
+% fingers along its axis (backing R1 off instead runs into the J3 limit), R1
+% grips it again from above on the unpainted front band and lays it flat into
+% its box, cap towards R1.
+box = cfg.cell.box;
+pallet = cfg.cell.pallet;
+boxAt = @(k) [pallet.centre + pallet.slots(:, k); pallet.size(3)];
 pickPose = pose_from_z([cfg.cell.pickX; yIn; belt + L], down, [0; 1; 0]);
-holdPose = pose_from_z(M - [0; (G + L) / 2; 0], [0; 1; 0], [1; 0; 0]);
-placePose = pose_from_z([cfg.cell.placeX; yOut + (L + t) / 2; belt + R], [0; -1; 0], [1; 0; 0]);
-front = M + [0; (L - G) / 2; 0];
+zc = (G + L) / 2;
+holdPose = pose_from_z(M - [0; zc; 0], [0; 1; 0], [1; 0; 0]);
+hand = cfg.cell.handover;
+handPose = pose_from_z(hand - [0; zc; 0], [0; 1; 0], [1; 0; 0]);
+pull = [0 0.05 0];
+sidePose = pose_from_z(hand - [0; zc - mot.sideGrip; 0] + pull', down, [1; 0; 0]);
+rearPose = pose_from_z(hand + [0; L + t - zc; 0], [0; -1; 0], [1; 0; 0]);
+mid = (L + t + mot.rear - mot.shaft) / 2;
+placeAt = @(k) pose_from_z(boxAt(k) + [mid - mot.sideGrip; 0; box.floor + R], down, [0; 1; 0]);
+front = M + [0; L - zc; 0];
 capPose = pose_from_z(front + [0; t; 0], [0; -1; 0], [1; 0; 0]);
 screwAt = [front + [mot.screwRadius; t; 0], front + [-mot.screwRadius; t; 0]];
 gunPose = pose_from_z(M + [R + paint.standoff; 0; 0], [-1; 0; 0], [0; 1; 0]);
-% R3 waits at the park pose and R1 pulls the motor in before it swings: the
-% swing to the output belt passes the side of R3.
+% R3 waits at the park pose, away from R1's way down to the handover.
 parkPose = pose_trans([0.40 0 0.20]) * gunPose;
 approachPose = up(gunPose, [0.15 0 0]);
-retreatPose = pose_from_z([0; 0.30; 0.95], [0; 1; 0], [1; 0; 0]);
 onBelt = @(x) pose_trans([x yIn belt + L]) * pose_rotx(pi);
-capPos = [tab.centre(1) + ((1:N) - (N + 1) / 2) * tab.spacing; repmat(tab.centre(2), 1, N); repmat(tab.size(3) + t, 1, N)];
-% The screwdriver of the dual head points to -x, where the caps already taken stood.
-capAt = @(k) pose_from_z(capPos(:, k), down, [-1; 0; 0]);
+% Caps stand on the assembler belt with the rear face up. The screwdriver of the
+% dual head points upstream (-x); the next cap waits 0.30 m away.
+capOnBelt = @(x) pose_from_z([x; yCap; belt + t], down, [1; 0; 0]);
+capPick = pose_from_z([cfg.cell.capPickX; yCap; belt + t], down, [-1; 0; 0]);
 
 % Parts. Housings ride on the input belt; screws are children of their housing
 % at the pose they get under the screwdriver and stay hidden until then.
 stl_shape(fullfile(geomDir, 'screw.stl'), 'cylinder', [5 4]);
+stl_shape(fullfile(geomDir, 'box.stl'), 'tray', [box.size box.wall box.floor] * 1000);
 robots = {r1, r2, r3};
 for i = 1:3
     robots{i}.setJoints(zeros(1, 6));
@@ -88,13 +109,17 @@ for k = 1:N
     RDK.setParam(sprintf('POSE Motor %d', k), pose_text(housing.PoseAbs()));
     attach_to_belt(housing, st.conveyorIn);
     cap = add_part(RDK, cfg.paths.motorCap, st.world, sprintf('Cap %d', k), [0.2 0.2 0.22 1]);
-    cap.setPoseAbs(pose_si2rdk(pose_from_z(capPos(:, k), down, [1; 0; 0])));
+    cap.setPoseAbs(pose_si2rdk(capOnBelt(cfg.cell.capPickX - k * spacing)));
     RDK.setParam(sprintf('POSE Cap %d', k), pose_text(cap.PoseAbs()));
+    attach_to_belt(cap, st.conveyorAssembler);
     for s = 1:2
         screw = add_part(RDK, fullfile(geomDir, 'screw.stl'), housing, sprintf('Screw %d.%d', k, s), [0.75 0.75 0.78 1]);
         screw.setPose(pose_si2rdk(motorAtHold \ pose_from_z(screwAt(:, s), [0; 1; 0], [1; 0; 0])));
         screw.setVisible(0);
     end
+    part = add_part(RDK, fullfile(geomDir, 'box.stl'), st.world, sprintf('Box %d', k), [0.72 0.56 0.36 1]);
+    part.setPoseAbs(pose_si2rdk(pose_trans(boxAt(k))));
+    RDK.setParam(sprintf('POSE Box %d', k), pose_text(part.PoseAbs()));
 end
 
 % Targets (joint targets, deg).
@@ -103,29 +128,41 @@ frames = cellfun(@(name) RDK.AddFrame(name, st.world), {'R1 Targets', 'R2 Target
 q.pickAbove = ik(r1, up(pickPose, [0 0 0.15]), grip1, zeros(1, 6));
 q.pick = ik(r1, pickPose, grip1, q.pickAbove);
 q.hold = ik(r1, holdPose, grip1, q.pickAbove);
-q.retreat = ik(r1, retreatPose, grip1, q.hold);
-q.placeAbove = ik(r1, up(placePose, [0 0 0.15]), grip1, q.retreat);
-q.place = ik(r1, placePose, grip1, q.placeAbove);
+q.hand = ik(r1, handPose, grip1, q.hold);
+q.handUp = ik(r1, up(handPose, [0 0 0.10]), grip1, q.hand);
+q.sideAbove = ik(r1, up(sidePose, [0 0 0.10]), grip1, q.handUp);
 % Joint 6 turns away from its nearer limit so that a full turn fits.
 dirJ6 = 1 - 2 * (q.hold(6) > 0);
 tg = @(f, robot, name, joints) joint_target(RDK, frames{f}, robot, name, joints);
 T1 = struct('pickAbove', tg(1, r1, 'R1 Pick Above', q.pickAbove), 'pick', tg(1, r1, 'R1 Pick', q.pick), ...
-    'hold', tg(1, r1, 'R1 Hold', q.hold), 'retreat', tg(1, r1, 'R1 Retreat', q.retreat), ...
-    'placeAbove', tg(1, r1, 'R1 Place Above', q.placeAbove), 'place', tg(1, r1, 'R1 Place', q.place), ...
-    'sweepEnd', tg(1, r1, 'R1 Sweep End', q.hold + [0 0 0 0 0 360 * dirJ6]), 'home', tg(1, r1, 'R1 Home', zeros(1, 6)));
+    'hold', tg(1, r1, 'R1 Hold', q.hold), 'hand', tg(1, r1, 'R1 Handover', q.hand), ...
+    'handUp', tg(1, r1, 'R1 Handover Up', q.handUp), ...
+    'sideAbove', tg(1, r1, 'R1 Side Grip Above', q.sideAbove), ...
+    'side', tg(1, r1, 'R1 Side Grip', ik(r1, sidePose, grip1, q.sideAbove)), ...
+    'sweepEnd', tg(1, r1, 'R1 Sweep End', q.hold + [0 0 0 0 0 360 * dirJ6]), 'home', tg(1, r1, 'R1 Home', home1));
+placeAbove = cell(1, N);
+place = cell(1, N);
+for k = 1:N
+    qa = ik(r1, up(placeAt(k), [0 0 0.15]), grip1, q.sideAbove);
+    placeAbove{k} = tg(1, r1, sprintf('R1 Place %d Above', k), qa);
+    place{k} = tg(1, r1, sprintf('R1 Place %d', k), ik(r1, placeAt(k), grip1, qa));
+end
 
 q.capPre = ik(r2, up(capPose, [0 0.12 0]), grip2, zeros(1, 6));
 q.capInsert = ik(r2, capPose, grip2, q.capPre);
 q.capBack = ik(r2, up(capPose, [0 0.10 0]), grip2, q.capInsert);
 T2 = struct('capPre', tg(2, r2, 'R2 Cap Pre', q.capPre), 'capInsert', tg(2, r2, 'R2 Cap Insert', q.capInsert), ...
     'capBack', tg(2, r2, 'R2 Cap Back', q.capBack), 'home', tg(2, r2, 'R2 Home', zeros(1, 6)));
-capAbove = cell(1, N);
-capTake = cell(1, N);
-for k = 1:N
-    qa = ik(r2, up(capAt(k), [0 0 0.12]), grip2, zeros(1, 6));
-    capAbove{k} = tg(2, r2, sprintf('R2 Cap %d Above', k), qa);
-    capTake{k} = tg(2, r2, sprintf('R2 Cap %d', k), ik(r2, capAt(k), grip2, qa));
-end
+q.capAbove = ik(r2, up(capPick, [0 0 0.12]), grip2, zeros(1, 6));
+T2.capAbove = tg(2, r2, 'R2 Cap Pick Above', q.capAbove);
+T2.capTake = tg(2, r2, 'R2 Cap Pick', ik(r2, capPick, grip2, q.capAbove));
+q.handPre = ik(r2, up(rearPose, [0 0.12 0]), grip2, q.capPre);
+T2.handPre = tg(2, r2, 'R2 Handover Above', q.handPre);
+q.handGrip = ik(r2, rearPose, grip2, q.handPre);
+q.handPull = ik(r2, up(rearPose, pull), grip2, q.handGrip);
+T2.handGrip = tg(2, r2, 'R2 Handover', q.handGrip);
+T2.handPull = tg(2, r2, 'R2 Handover Pull', q.handPull);
+T2.handBack = tg(2, r2, 'R2 Handover Back', ik(r2, up(rearPose, pull + [0 0.10 0]), grip2, q.handPull));
 screwAbove = cell(1, 2);
 screwOn = cell(1, 2);
 for s = 1:2
@@ -154,40 +191,50 @@ p1.setPoseTool(st.holderTool);
 p1.setSpeed(500, jointSpeed);
 for k = 1:N
     await(p1, 'IN', k);
-    p1.addMoveJ(T1.pickAbove);
-    p1.addMoveL(T1.pick);
+    moveJ(p1, T1.pickAbove);
+    moveL(p1, T1.pick);
     call(p1, 'grab', num(k));
     signal(p1, 'PICKED', k);
-    p1.addMoveL(T1.pickAbove);
-    p1.addMoveJ(T1.hold);
+    moveL(p1, T1.pickAbove);
+    moveJ(p1, T1.hold);
     signal(p1, 'HELD', k);
     await(p1, 'ASSEMBLED', k);
     await(p1, 'GUN', k);
     p1.setSpeed(-1, rad2deg(paint.sweepSpeed));
     call(p1, 'paint_start', num(k));
-    p1.addMoveJ(tg(1, r1, sprintf('R1 Gap Start %d', k), q.hold + [0 0 0 0 0 gapStart(k) * dirJ6]));
+    moveJ(p1, tg(1, r1, sprintf('R1 Gap Start %d', k), q.hold + [0 0 0 0 0 gapStart(k) * dirJ6]));
     call(p1, 'spray_off');
-    p1.addMoveJ(tg(1, r1, sprintf('R1 Gap End %d', k), q.hold + [0 0 0 0 0 (gapStart(k) + rad2deg(paint.gapWidth)) * dirJ6]));
+    moveJ(p1, tg(1, r1, sprintf('R1 Gap End %d', k), q.hold + [0 0 0 0 0 (gapStart(k) + rad2deg(paint.gapWidth)) * dirJ6]));
     call(p1, 'spray_on');
-    p1.addMoveJ(T1.sweepEnd);
+    moveJ(p1, T1.sweepEnd);
     call(p1, 'paint_end');
     p1.setSpeed(-1, jointSpeed);
     signal(p1, 'PAINTED', k);
-    p1.addMoveJ(T1.hold);
+    moveJ(p1, T1.hold);
     call(p1, 'inspect', num(k));
     signal(p1, 'REPAINT', k);
     await(p1, 'GUN2', k);
     call(p1, 'repaint', num(k));
     signal(p1, 'REPAINTED', k);
     await(p1, 'PARKED', k);
-    p1.addMoveJ(T1.retreat);
-    p1.addMoveJ(T1.placeAbove);
-    p1.addMoveL(T1.place);
+    moveJ(p1, T1.hand);
+    signal(p1, 'HANDOVER', k);
+    await(p1, 'TAKEN', k);
+    moveL(p1, T1.handUp);
+    moveJ(p1, T1.sideAbove);
+    moveL(p1, T1.side);
+    call(p1, 'regrip', num(k));
+    signal(p1, 'REGRIPPED', k);
+    await(p1, 'RELEASED', k);
+    moveL(p1, T1.sideAbove);
+    moveJ(p1, placeAbove{k});
+    moveL(p1, place{k});
     call(p1, 'release', num(k));
     signal(p1, 'PLACED', k);
-    p1.addMoveL(T1.placeAbove);
+    moveL(p1, placeAbove{k});
 end
-p1.addMoveJ(T1.home);
+moveJ(p1, T1.home);
+signal(p1, 'DONE', 1);
 
 p2 = RDK.AddProgram('R2_Assembler', r2);
 p2.setPoseTool(st.assemblerTool);
@@ -195,19 +242,29 @@ p2.setSpeed(500, jointSpeed);
 fetch_cap(1);
 for k = 1:N
     await(p2, 'HELD', k);
-    p2.addMoveL(T2.capInsert);
+    moveL(p2, T2.capInsert);
     call(p2, 'fit_cap', num(k));
-    p2.addMoveL(T2.capBack);
+    moveL(p2, T2.capBack);
     p2.setPoseTool(st.driverTool);
     for s = 1:2
-        p2.addMoveJ(screwAbove{s});
+        moveJ(p2, screwAbove{s});
         call(p2, 'screw', num(k), num(s));
-        p2.addMoveL(screwOn{s});
-        p2.addMoveL(screwAbove{s});
+        moveL(p2, screwOn{s});
+        moveL(p2, screwAbove{s});
     end
     p2.setPoseTool(st.assemblerTool);
-    p2.addMoveJ(T2.home);
+    moveJ(p2, T2.home);
     signal(p2, 'ASSEMBLED', k);
+    await(p2, 'HANDOVER', k);
+    moveJ(p2, T2.handPre);
+    moveL(p2, T2.handGrip);
+    call(p2, 'take_motor', num(k));
+    moveL(p2, T2.handPull);
+    signal(p2, 'TAKEN', k);
+    await(p2, 'REGRIPPED', k);
+    moveL(p2, T2.handBack);
+    signal(p2, 'RELEASED', k);
+    moveJ(p2, T2.home);
     if k < N
         fetch_cap(k + 1);
     end
@@ -216,57 +273,69 @@ end
 p3 = RDK.AddProgram('R3_Painter', r3);
 p3.setPoseTool(st.tool);
 p3.setSpeed(400, 120);
-p3.addMoveJ(T3.park);
+moveJ(p3, T3.park);
 for k = 1:N
     await(p3, 'HELD', k);
-    p3.addMoveJ(T3.approach);
+    moveJ(p3, T3.approach);
     await(p3, 'ASSEMBLED', k);
-    p3.addMoveL(T3.gun);
+    moveL(p3, T3.gun);
     signal(p3, 'GUN', k);
     await(p3, 'PAINTED', k);
-    p3.addMoveL(T3.approach);
+    moveL(p3, T3.approach);
     await(p3, 'REPAINT', k);
-    p3.addMoveL(T3.gun);
+    moveL(p3, T3.gun);
     signal(p3, 'GUN2', k);
     await(p3, 'REPAINTED', k);
-    p3.addMoveL(T3.approach);
-    p3.addMoveJ(T3.park);
+    moveL(p3, T3.approach);
+    moveJ(p3, T3.park);
     signal(p3, 'PARKED', k);
 end
 
 beltSpeed = 250;
 convIn0 = st.conveyorIn.Joints();
-convOut0 = st.conveyorOut.Joints();
 pIn = RDK.AddProgram('Conveyor_In', st.conveyorIn);
 pIn.setSpeed(beltSpeed, beltSpeed);
-pOut = RDK.AddProgram('Conveyor_Out', st.conveyorOut);
-pOut.setSpeed(beltSpeed, beltSpeed);
+convCap0 = st.conveyorAssembler.Joints();
+pCap = RDK.AddProgram('Conveyor_Assembler', st.conveyorAssembler);
+pCap.setSpeed(beltSpeed, beltSpeed);
 for k = 1:N
-    pIn.addMoveJ(tg(4, st.conveyorIn, sprintf('Conveyor In %d', k), convIn0 + k * spacing * 1000));
+    moveJ(pIn, tg(4, st.conveyorIn, sprintf('Conveyor In %d', k), convIn0 + k * spacing * 1000));
     signal(pIn, 'IN', k);
     await(pIn, 'PICKED', k);
-    await(pOut, 'PLACED', k);
-    pOut.addMoveJ(tg(4, st.conveyorOut, sprintf('Conveyor Out %d', k), convOut0 + k * spacing * 1000));
+    moveJ(pCap, tg(4, st.conveyorAssembler, sprintf('Conveyor Assembler %d', k), convCap0 + k * spacing * 1000));
+    signal(pCap, 'CAP_IN', k);
+    await(pCap, 'CAP_PICKED', k);
 end
-signal(pOut, 'DONE', 1);
 
 events = RDK.AddFile(fullfile(cfg.root, 'scenario', 'cell_events.py'));
 events.setName('cell_events');
 main = RDK.AddProgram('Main');
 call(main, 'reset');
-for name = {'Conveyor_In', 'Conveyor_Out', 'R1_Holder', 'R2_Assembler', 'R3_Painter'}
+for name = {'Conveyor_In', 'Conveyor_Assembler', 'R1_Holder', 'R2_Assembler', 'R3_Painter'}
     main.RunInstruction(name{1}, RDK.INSTRUCTION_START_THREAD);
+end
+% Stop holds the cell after the moves under way, Resume continues it (or starts
+% Main when nothing runs), Reset ends every program and puts the cell back to the
+% start. They are Python items: a program item belongs to a robot, and starting
+% it would end the program that robot runs. They hand the action to a second
+% copy of the script, because calls of one script item wait for each other.
+control = RDK.AddFile(fullfile(cfg.root, 'scenario', 'cell_events.py'));
+control.setName('cell_control');
+for action = {'Stop', 'pause'; 'Resume', 'resume'; 'Reset', 'clear'}'
+    file = fullfile(geomDir, [action{1} '.py']);
+    writelines(["from robodk.robolink import Robolink"; sprintf("Robolink().RunProgram('cell_control(%s)')", action{2})], file);
+    RDK.AddFile(file).setName(action{1});
 end
 
 % Data for cell_events (mm, deg) and the gap centres for the report (rad).
-names = {'IN', 'PICKED', 'HELD', 'ASSEMBLED', 'GUN', 'PAINTED', 'REPAINT', 'GUN2', 'REPAINTED', 'PARKED', 'PLACED'};
+names = {'IN', 'PICKED', 'CAP_IN', 'CAP_PICKED', 'HELD', 'ASSEMBLED', 'GUN', 'PAINTED', 'REPAINT', 'GUN2', 'REPAINTED', 'PARKED', 'HANDOVER', 'TAKEN', 'REGRIPPED', 'RELEASED', 'PLACED'};
 [kk, nn] = ndgrid(1:N, 1:numel(names));
 signals = [arrayfun(@(i) sprintf('%s_%d', names{nn(i)}, kk(i)), 1:numel(kk), 'UniformOutput', false), {'DONE_1'}];
 D = (R + paint.standoff) * 1000;
 volume = [0 0 0, 4 0 0, 0 1 0, 1 0 0 1; 0 0 D, (L - G) * 500 + 5, 0, D, 0, 6, D, 1 0 0 1];
 params = {'N_MOTORS', N; 'SIM_SPEED', cfg.cell.simSpeed; 'SIGNALS', strjoin(signals, ' ');
-    'HOME R1 Holder', zeros(1, 6); 'HOME R2 Assembler', zeros(1, 6); 'HOME R3 Painter', zeros(1, 6);
-    'HOME Conveyor In', convIn0; 'HOME Conveyor Out', convOut0;
+    'HOME R1 Holder', home1; 'HOME R2 Assembler', zeros(1, 6); 'HOME R3 Painter', zeros(1, 6);
+    'HOME Conveyor In', convIn0; 'HOME Conveyor Assembler', convCap0;
     'HOLD_J', q.hold; 'DIR_J6', dirJ6; 'J6_LIMITS', rad2deg(cfg.c8.jointLimits(6, :));
     'INSPECT_STEP_DEG', rad2deg(paint.inspectStep); 'REPAINT_HALF_DEG', rad2deg(paint.repaintHalf);
     'SWEEP_SPEED_DEG', rad2deg(paint.sweepSpeed); 'JOINT_SPEED_DEG', jointSpeed;
@@ -283,11 +352,24 @@ for k = 1:N
 end
 
     function fetch_cap(k)
-        p2.addMoveJ(capAbove{k});
-        p2.addMoveL(capTake{k});
+        await(p2, 'CAP_IN', k);
+        moveJ(p2, T2.capAbove);
+        moveL(p2, T2.capTake);
         call(p2, 'take_cap', num(k));
-        p2.addMoveL(capAbove{k});
-        p2.addMoveJ(T2.capPre);
+        signal(p2, 'CAP_PICKED', k);
+        moveL(p2, T2.capAbove);
+        moveJ(p2, T2.capPre);
+    end
+
+    function moveJ(p, target)
+        % Every move waits for RUN = 1, so Stop holds the cell after the moves under way.
+        p.waitDI('RUN', '1', -1);
+        p.addMoveJ(target);
+    end
+
+    function moveL(p, target)
+        p.waitDI('RUN', '1', -1);
+        p.addMoveL(target);
     end
 end
 

@@ -1,6 +1,6 @@
 # Robotic Arm Lab Project
 
-MKT401 Robotics and Automation Systems lab assignment. A RoboDK cell in which three Epson C8 robots assemble, paint and inspect a small electric motor together (Part 1), and a MATLAB kinematic analysis of one of the robots: Modified DH model, forward kinematics, Jacobians, trajectories and singularities (Part 2).
+MKT401 Robotics and Automation Systems lab assignment. A RoboDK cell in which three Epson C8 robots assemble, paint, inspect and pack a small DC motor together (Part 1), and a MATLAB kinematic analysis of one of the robots: Modified DH model, forward kinematics, Jacobians, trajectories and singularities (Part 2).
 
 ## Requirements
 
@@ -8,6 +8,7 @@ MKT401 Robotics and Automation Systems lab assignment. A RoboDK cell in which th
 - RoboDK 6.x
 - RoboDK API for MATLAB (MATLAB Add-On "RoboDK API for MATLAB")
 - The Epson C8 robot file from the RoboDK library (https://robodk.com/robot/Epson/C8), saved as `assets/robots/Epson-C8.robot`
+- The RS-755 DC motor model from GrabCAD (https://grabcad.com/library/dc-motor-rs755-21b-1), saved as `assets/parts/RS755-21B.STEP`; `tools/make_motor_parts` turns it into the housing and end cap meshes in `assets/parts/` (RoboDK must be running)
 
 ## Units
 
@@ -21,10 +22,14 @@ Start RoboDK, then in MATLAB at the repository root run `run_scenario`. It build
 matlab -batch "run_scenario"
 ```
 
+The cell runs as RoboDK programs, so the saved station also runs without MATLAB: open `istasyon.rdk` and right-click `Main` → Run.
+
+The Python items next to `Main` control a run at any moment (right-click → Run Python Script): `Stop` holds the cell after the moves under way, `Resume` continues it (or starts `Main` again when nothing runs, e.g. after a reset), `Reset` ends every program and puts the parts and robots back to the start.
+
 | Robot | End effector | Work |
 |---|---|---|
-| R1 Holder | Parallel gripper | Picks the housing from the input conveyor, holds it at the work point, turns it about J6 in front of the paint gun and the camera, places it on the output conveyor |
-| R2 Assembler | Dual head: gripper and screwdriver | Fetches a cap from the table, presses it onto the held housing, drives two screws; fetches the next cap while R3 paints |
+| R1 Holder | Parallel gripper | Picks the housing from the input conveyor, holds it at the work point, turns it about J6 in front of the paint gun and the camera, hands the painted motor to R2, grips it again from above on its unpainted front band and lays it flat into its box on the pallet |
+| R2 Assembler | Dual head: gripper and screwdriver | Takes a cap from its own conveyor, presses it onto the held housing, drives two screws; holds the painted motor by its cap while R1 grips it again, then takes the next cap |
 | R3 Painter | Paint gun (`Paint Gun`, the robot analysed in Part 2) | Paints the turning motor while the warning lamp is red; the gun is switched off in a random window, which leaves an unpainted strip |
 
 A fixed camera looks at the work point. R1 turns the motor in front of it in 20 deg steps; the picture with the least paint gives the strip, R1 turns it towards the gun and R3 repaints it. `results/scenario_report.csv` lists per motor the centre of the unpainted strip, the angle found by the camera (rad), the painted fraction seen there before and after the repaint, and the cycle time (s). Parameters: `cfg.cell` in `config/project_config.m`.
@@ -79,7 +84,7 @@ Singularity pass (Task 7):
 matlab -batch "setup_paths; cfg = project_config(); singularity_demo(open_station(cfg), cfg);"
 ```
 
-RoboDK does not draw the paint particles when the view is more than about 2 m from the part; zoom in on the work point for the Part 1 recording. The inspection camera opens in its own window; snapshots stay 640x480 px whatever the window size.
+RoboDK does not draw the paint particles when the view is more than about 2 m from the part; zoom in on the work point for the Part 1 recording. The inspection camera view is docked inside the RoboDK window (a separate window would be tiled next to RoboDK by tiling window managers); its snapshots are 320x240 px.
 
 ## Report and submission
 

@@ -13,6 +13,7 @@ function testHousingMatchesConfig(testCase)
 cfg = testCase.TestData.cfg;
 P = stlread(cfg.paths.motorHousing).Points / 1000;
 verifyEqual(testCase, max(P(:, 3)), cfg.cell.motor.length, 'AbsTol', 5e-4);
+verifyEqual(testCase, min(P(:, 3)), -cfg.cell.motor.shaft, 'AbsTol', 5e-4);
 verifyEqual(testCase, max(hypot(P(:, 1), P(:, 2))), cfg.cell.motor.radius, 'AbsTol', 5e-4);
 end
 
@@ -21,6 +22,7 @@ function testCapMatchesConfig(testCase)
 cfg = testCase.TestData.cfg;
 P = stlread(cfg.paths.motorCap).Points / 1000;
 verifyEqual(testCase, max(P(:, 3)), cfg.cell.motor.cap, 'AbsTol', 5e-4);
+verifyEqual(testCase, min(P(:, 3)), -cfg.cell.motor.rear, 'AbsTol', 5e-4);
 verifyEqual(testCase, max(hypot(P(:, 1), P(:, 2))), cfg.cell.motor.capRadius, 'AbsTol', 5e-4);
 end
 

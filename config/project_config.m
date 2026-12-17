@@ -15,6 +15,7 @@ function cfg = project_config()
 %     cfg.robots.<r>.base   robot base pose in the cell frame, 4x4, m, for
 %                           r = painter (R3), holder (R1), assembler (R2)
 %     cfg.robots.holder.toolName/toolPose     R1 gripper name, flange to TCP 4x4 (m)
+%     cfg.robots.holder.home  R1 rest joints at the start and the end, 1x6, rad (RoboDK)
 %     cfg.robots.assembler.toolName/toolPose  R2 gripper name, flange to TCP 4x4 (m)
 %     cfg.robots.assembler.driverName/driverPose  R2 screwdriver TCP, 4x4 (m)
 %     cfg.paths.conveyor    belt conveyor file from the RoboDK library (char)
@@ -26,14 +27,26 @@ function cfg = project_config()
 %                           radius, end cap radius, housing length from the
 %                           front face to the open end, end cap length from
 %                           the open end to the rear face, depth of the R1
-%                           grip from the front face, screw circle radius
+%                           grip from the front face (the paint starts 5 mm
+%                           after it), centre of the R1 side grip from the
+%                           front face, screw circle radius,
+%                           shaft length out of the front face, terminal
+%                           length out of the rear face
+%     cfg.cell.handover     motor centre where R2 holds the motor while R1 grips
+%                           it again from above, 3x1, m
+%     cfg.cell.box          open box for the finished motor: outer size [x y z]
+%                           (m), wall thickness (m), floor thickness with the
+%                           insert (m)
+%     cfg.cell.pallet       pallet beside R1: centre [x; y] (m), size [x y z]
+%                           (m), box places relative to the centre (2 x n, m),
+%                           filled in order
 %     cfg.cell.workPoint    point of the held motor in front of the camera, 3x1, m
 %     cfg.cell.beltHeight   belt surface height, m
-%     cfg.cell.conveyorIn/conveyorOut  conveyor frame poses, 4x4, m
+%     cfg.cell.conveyorIn/conveyorAssembler  frame poses of the conveyors for
+%                           the housings (R1) and the caps (R2), 4x4, m
 %     cfg.cell.beltLane     lane of the parts from the conveyor frame (y), m
-%     cfg.cell.pickX/placeX x of the pick and place points on the belts, m
+%     cfg.cell.pickX/capPickX  x of the housing and cap pick points on their belts, m
 %     cfg.cell.partSpacing  distance between waiting housings, m
-%     cfg.cell.capTable     centre (2x1, m), size [x y z] (m), cap spacing (m)
 %     cfg.cell.camera       inspection camera pose, 4x4, m (looks along +x)
 %     cfg.cell.lamp         warning lamp position [x; y], m
 %     cfg.cell.paint        gun standoff (m), gap width (rad), inspection
@@ -66,6 +79,9 @@ cfg.robots.holder.toolName = 'Holder Gripper';
 cfg.robots.holder.toolPose = pose_trans([0 0 0.14]);
 % Rotated so that the cable box at the back of the base faces away from the input belt.
 cfg.robots.holder.base = pose_rotz(-pi / 2);
+% Arm towards the end of the input belt, away from the pallet, so that a forklift
+% or a pallet truck can take the pallet.
+cfg.robots.holder.home = deg2rad([-90 0 0 0 0 0]);
 cfg.robots.assembler.name = 'R2 Assembler';
 cfg.robots.assembler.toolName = 'Assembler Gripper';
 cfg.robots.assembler.toolPose = pose_trans([0 0 0.11]);
@@ -79,19 +95,29 @@ cfg.paths.motorCap = fullfile(cfg.root, 'assets', 'parts', 'motor_cap.stl');
 cfg.cell.nMotors = 3;
 cfg.cell.seed = 7;
 cfg.cell.simSpeed = 3;
-cfg.cell.motor = struct('radius', 0.044, 'capRadius', 0.0416, 'length', 0.070, 'cap', 0.0492, 'grip', 0.020, ...
-    'screwRadius', 0.034);
+% The side grip (20 mm wide fingers) stays on the unpainted front band.
+cfg.cell.motor = struct('radius', 0.044, 'capRadius', 0.0416, 'length', 0.070, 'cap', 0.0492, 'grip', 0.030, ...
+    'sideGrip', 0.012, 'screwRadius', 0.034, 'shaft', 0.0636, 'rear', 0.018);
+% Within reach of the R1 side grip and of R2 at the cap (reach scan).
+cfg.cell.handover = [0; 0.58; 0.45];
+% The motor lies in the box along x with room for the R1 fingers across it.
+cfg.cell.box = struct('size', [0.23 0.16 0.10], 'wall', 0.004, 'floor', 0.004);
+% Quarter pallet away from the end of the input belt, so that no part can drop
+% into a box, turned so that three boxes stand along its edge next to R1 (a
+% reach scan gave 60 to 73 deg joint limit margin there).
+cfg.cell.pallet = struct('centre', [0.60; 0], 'size', [0.40 0.60 0.144], ...
+    'slots', [-0.075 -0.075 -0.075; -0.18 0 0.18]);
 cfg.cell.workPoint = [0; 0.62; 0.75];
 cfg.cell.beltHeight = 0.3665;
 % The conveyor frame lies on one edge of the 0.60 m wide belt (belt surface from
 % +0.01 to +0.61 m in frame y, from -0.06 to +2.06 m in frame x).
 cfg.cell.conveyorIn = pose_trans([-2.13 -0.84 0]);
-cfg.cell.conveyorOut = pose_trans([0.06 -0.84 0]);
+% Caps for R2 on a second belt, which ends 8 cm before the base of R2.
+cfg.cell.conveyorAssembler = pose_trans([-2.26 0.96 0]);
 cfg.cell.beltLane = 0.44;
 cfg.cell.pickX = -0.18;
-cfg.cell.placeX = 0.22;
+cfg.cell.capPickX = -0.50;
 cfg.cell.partSpacing = 0.30;
-cfg.cell.capTable = struct('centre', [0.40; 1.65], 'size', [0.40 0.30 0.50], 'spacing', 0.10);
 cfg.cell.camera = pose_trans([-0.60 0.62 0.75]);
 cfg.cell.lamp = [0.75; 1.20];
 cfg.cell.paint = struct('standoff', 0.15, 'gapWidth', deg2rad(50), 'inspectStep', deg2rad(20), 'sweepSpeed', deg2rad(60), ...

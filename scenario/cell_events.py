@@ -6,9 +6,14 @@ needs (poses in mm, joints in deg, as RoboDK uses them); results are written
 back as station parameters (angles in rad, times in s).
 
 Actions:
+  pause / resume           the cell holds after the moves under way / continues; resume
+                           starts Main when no cell program runs
+  stop                     every cell program and robot stops, gun off, lamp grey
+  clear                    stop, then reset (the Reset item)
   reset                    parts back to the start, paint cleared, signals 0
-  grab k / release k       R1 takes housing k from the input belt / leaves it on the output belt
-  take_cap k / fit_cap k   R2 takes cap k from the table / presses it onto housing k
+  grab k / release k       R1 takes housing k from the input belt / leaves it in box k on the pallet
+  take_cap k / fit_cap k   R2 takes cap k from the assembler belt / presses it onto housing k
+  take_motor k / regrip k  R2 holds motor k by its cap / R1 holds it again, from above
   screw k s                screw s of motor k appears under the screwdriver
   paint_start k            new spray on motor k, warning lamp red, gun on
   spray_on / spray_off     gun on / off
@@ -26,13 +31,15 @@ import time
 import zlib
 
 from robodk.robolink import (Robolink, ITEM_TYPE_CAMERA, ITEM_TYPE_FRAME, ITEM_TYPE_OBJECT,
-                             ITEM_TYPE_ROBOT, ITEM_TYPE_TOOL, SPRAY_OFF, SPRAY_ON)
+                             ITEM_TYPE_PROGRAM, ITEM_TYPE_ROBOT, ITEM_TYPE_TOOL, SPRAY_OFF, SPRAY_ON)
 from robodk.robomath import Mat
 
 RDK = Robolink()
 LAMP_ON = [1.0, 0.1, 0.05, 1.0]
 LAMP_OFF = [0.5, 0.5, 0.5, 1.0]
 CAMERA_SETTINGS = 'SIZE=320x240 SNAPSHOT=320x240 WINDOWFIXED'
+ROBOTS = ('R1 Holder', 'R2 Assembler', 'R3 Painter', 'Conveyor In', 'Conveyor Assembler')
+PROGRAMS = ('Main', 'Conveyor_In', 'Conveyor_Assembler', 'R1_Holder', 'R2_Assembler', 'R3_Painter')
 
 
 def item(name, kind):
@@ -54,6 +61,10 @@ def pose(name):
 
 def motor(k):
     return item('Motor %d' % k, ITEM_TYPE_OBJECT)
+
+
+def box(k):
+    return item('Box %d' % k, ITEM_TYPE_OBJECT)
 
 
 def holder():
@@ -170,25 +181,68 @@ def open_camera():
     return camera
 
 
+def stopped():
+    return float(RDK.getParam('STOPPED') or 0) == 1
+
+
+def hold():
+    """Wait while the cell is paused. False once the cell is stopped."""
+    while float(RDK.getParam('RUN') or 0) != 1 and not stopped():
+        time.sleep(0.1)
+    return not stopped()
+
+
+def resume():
+    if any(item(name, ITEM_TYPE_PROGRAM).Busy() for name in PROGRAMS):
+        RDK.setParam('RUN', '1')
+    else:
+        item('Main', ITEM_TYPE_PROGRAM).RunProgram()
+
+
+def stop():
+    """Stop the cell. A program inside a cell_events call keeps running until the
+    call returns, so the long events end at the STOPPED flag and the programs are
+    stopped again until none runs."""
+    RDK.setParam('STOPPED', '1')
+    programs = [item(name, ITEM_TYPE_PROGRAM) for name in PROGRAMS]
+    for _ in range(50):
+        for p in programs:
+            p.Stop()
+        for name in ROBOTS:
+            item(name, ITEM_TYPE_ROBOT).Stop()
+        if not any(p.Busy() for p in programs):
+            break
+        time.sleep(0.2)
+    else:
+        raise RuntimeError('The cell programs did not stop')
+    RDK.Spray_SetState(SPRAY_OFF)
+    lamp(False)
+    item('Inspection Camera View', ITEM_TYPE_CAMERA).setParam('Open', '0')
+
+
 def reset():
+    RDK.setParam('STOPPED', '0')
     n = int(numbers('N_MOTORS')[0])
     RDK.setSimulationSpeed(numbers('SIM_SPEED')[0])
     RDK.Spray_Clear(-1)
     lamp(False)
     world = item('Cell', ITEM_TYPE_FRAME)
-    for name in ('R1 Holder', 'R2 Assembler', 'R3 Painter', 'Conveyor In', 'Conveyor Out'):
+    for name in ROBOTS:
         item(name, ITEM_TYPE_ROBOT).setJoints(numbers('HOME ' + name))
     belt_in = item('Conveyor In', ITEM_TYPE_ROBOT)
+    belt_caps = item('Conveyor Assembler', ITEM_TYPE_ROBOT)
     for k in range(1, n + 1):
-        for name in ('Motor %d' % k, 'Cap %d' % k):
+        for name in ('Box %d' % k, 'Motor %d' % k, 'Cap %d' % k):
             part = item(name, ITEM_TYPE_OBJECT)
             part.setParentStatic(world)
             part.setPoseAbs(pose('POSE ' + name))
         attach_to_belt(motor(k), belt_in)
+        attach_to_belt(item('Cap %d' % k, ITEM_TYPE_OBJECT), belt_caps)
         for s in (1, 2):
             item('Screw %d.%d' % (k, s), ITEM_TYPE_OBJECT).setVisible(False)
     for name in RDK.getParam('SIGNALS').split():
         RDK.setParam(name, '0')
+    RDK.setParam('RUN', '1')
     item('Inspection Camera View', ITEM_TYPE_CAMERA).setParam('Open', '0')
 
 
@@ -199,6 +253,8 @@ def inspect(k):
     angles = [i * step for i in range(int(round(360 / step)))]
     fractions = []
     for a in angles:
+        if not hold():
+            return
         r1.MoveJ(j6(a))
         fractions.append(painted_fraction(camera))
     i = min(range(len(angles)), key=lambda n: fractions[n])
@@ -217,6 +273,8 @@ def inspect(k):
 def repaint(k):
     r1 = holder()
     window = numbers('WINDOW_%d' % k)
+    if not hold():
+        return
     r1.setSpeed(-1, numbers('SWEEP_SPEED_DEG')[0])
     lamp(True)
     spray(True)
@@ -224,6 +282,8 @@ def repaint(k):
     spray(False)
     lamp(False)
     r1.setSpeed(-1, numbers('JOINT_SPEED_DEG')[0])
+    if not hold():
+        return
     r1.MoveJ(j6(numbers('CAMERA_ANGLE_%d' % k)[0]))
     camera = open_camera()
     after = painted_fraction(camera)
@@ -235,16 +295,29 @@ def repaint(k):
 def main(args):
     action = args[0]
     k = int(args[1]) if len(args) > 1 else 0
-    if action == 'reset':
+    if action == 'pause':
+        RDK.setParam('RUN', '0')
+    elif action == 'resume':
+        resume()
+    elif action == 'stop':
+        stop()
+    elif action == 'clear':
+        stop()
+        reset()
+    elif action == 'reset':
         reset()
     elif action == 'grab':
         motor(k).setParentStatic(item('Holder Gripper', ITEM_TYPE_TOOL))
         RDK.setParam('T_START_%d' % k, '%.3f' % time.time())
     elif action == 'release':
-        attach_to_belt(motor(k), item('Conveyor Out', ITEM_TYPE_ROBOT))
+        motor(k).setParentStatic(box(k))
         RDK.setParam('T_END_%d' % k, '%.3f' % time.time())
     elif action == 'take_cap':
         item('Cap %d' % k, ITEM_TYPE_OBJECT).setParentStatic(item('Assembler Gripper', ITEM_TYPE_TOOL))
+    elif action == 'take_motor':
+        motor(k).setParentStatic(item('Assembler Gripper', ITEM_TYPE_TOOL))
+    elif action == 'regrip':
+        motor(k).setParentStatic(item('Holder Gripper', ITEM_TYPE_TOOL))
     elif action == 'fit_cap':
         item('Cap %d' % k, ITEM_TYPE_OBJECT).setParentStatic(motor(k))
     elif action == 'screw':
