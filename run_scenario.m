@@ -9,7 +9,7 @@
 %   joint 6 from the start of the sweep), painted fraction seen there before
 %   and after the repaint, and the cycle time from pick to place (s,
 %   simulation clock). Stops with an error if a housing or its cap does not
-%   end up in its box.
+%   end up in its box, or if a box is not closed by its lid.
 root = fileparts(mfilename('fullpath'));
 addpath(root);
 setup_paths();
@@ -37,6 +37,10 @@ for k = 1:cfg.cell.nMotors
         assert(all(abs(d(1:2)) < inside(1:2)) && d(3) > 0 && d(3) < inside(3), 'run_scenario:packing', ...
             '%s is not in its box.', name{1});
     end
+    lid = rdk_item(RDK, sprintf('Lid %d', k), RDK.ITEM_TYPE_OBJECT).PoseAbs();
+    d = lid(1:3, 4) - box(1:3, 4);
+    assert(all(abs(d(1:2)) < 1) && abs(d(3) - inside(3)) < 1 && abs(lid(1:3, 1)' * box(1:3, 1)) > 0.999, ...
+        'run_scenario:packing', 'Lid %d does not close its box.', k);
 end
 
 motor = (1:cfg.cell.nMotors)';

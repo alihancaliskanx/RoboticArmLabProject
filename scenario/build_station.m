@@ -8,6 +8,7 @@ function station = build_station(RDK, cfg)
 %     world                       reference frame of the cell
 %     holder, assembler, painter  the three Epson C8 robots (R1, R2, R3)
 %     holderTool                  R1 gripper (TCP between the fingers)
+%     vacuumTool                  R1 suction cup for the box lids
 %     assemblerTool, driverTool   R2 dual head: gripper and screwdriver TCPs
 %     tool                        R3 paint gun (also station.tool for Part 2)
 %     robot                       R3, the robot analysed in Part 2
@@ -49,6 +50,10 @@ for s = [-1 1]
     add_geometry(RDK, geomDir, grip, 'box', [14 20 fingerLength], pose_trans([s * (rMotor + 9) / 1000 0 0.05]), [0.85 0.65 0.1 1]);
 end
 station.holderTool = grip;
+vac = station.holder.AddTool(pose_si2rdk(cfg.robots.holder.vacuumPose), cfg.robots.holder.vacuumName);
+add_geometry(RDK, geomDir, vac, 'box', [40 30 30], pose_trans([0 0.055 0.017]), [0.25 0.25 0.28 1]);
+add_geometry(RDK, geomDir, vac, 'cylinder', [18 10], pose_trans([0 0.06 0.032]) * pose_rotx(-pi / 2), [0.15 0.35 0.75 1]);
+station.vacuumTool = vac;
 
 grip = station.assembler.AddTool(pose_si2rdk(cfg.robots.assembler.toolPose), cfg.robots.assembler.toolName);
 add_geometry(RDK, geomDir, grip, 'box', [70 60 70], pose_trans([0 0 0.002]), [0.25 0.25 0.28 1]);
@@ -83,6 +88,9 @@ boards = [repmat(x0, 3, 1), rails - 50, zeros(3, 1), repmat(x1, 3, 1), rails + 5
     repmat(x0, 3, 1), rails - 50, repmat(s(3) - 44, 3, 1), repmat(x1, 3, 1), rails + 50, repmat(s(3) - 22, 3, 1);
     repmat(x0, 5, 1), deck - 30, repmat(s(3) - 22, 5, 1), repmat(x1, 5, 1), deck + 30, repmat(s(3), 5, 1)];
 add_object(RDK, geomDir, world, 'Pallet', 'cuboids', boards, pose_trans([p.centre; 0]), [0.76 0.6 0.42 1]);
+lid = cfg.cell.lid;
+add_object(RDK, geomDir, world, 'Lid Stand', 'box', [lid.size(1:2) + 0.03, lid.standHeight] * 1000, ...
+    pose_trans([lid.stand; 0]), [0.3 0.3 0.3 1]);
 
 lampBase = [cfg.cell.lamp; 0];
 add_object(RDK, geomDir, world, 'Lamp Pole', 'box', [40 40 1300], pose_trans(lampBase), [0.3 0.3 0.3 1]);

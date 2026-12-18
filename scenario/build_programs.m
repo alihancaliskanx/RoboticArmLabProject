@@ -6,7 +6,7 @@ function build_programs(RDK, st, cfg)
 %     st   struct from build_station (robots, tools, conveyors, world frame)
 %     cfg  struct from project_config
 %   Adds the parts (housings on the input belt, caps on the assembler belt, hidden
-%   screws, boxes on the pallet), one program per robot and conveyor, the station script
+%   screws, boxes on the pallet, lids on their stand), one program per robot and conveyor, the station script
 %   cell_events, the program Main and the Python items Stop, Resume and Reset.
 %   Main resets the cell with
 %   cell_events(reset) and starts the other programs as parallel threads, so
@@ -59,6 +59,9 @@ grip2 = cfg.robots.assembler.toolPose;
 driver = cfg.robots.assembler.driverPose;
 gun = cfg.robots.painter.toolPose;
 home1 = rad2deg(cfg.robots.holder.home);
+home2 = rad2deg(cfg.robots.assembler.home);
+home3 = rad2deg(cfg.robots.painter.home);
+vac = cfg.robots.holder.vacuumPose;
 jointSpeed = 150;
 
 % Poses (m): R1 holds the motor axis along +y with the open end towards R2.
@@ -81,6 +84,13 @@ sidePose = pose_from_z(hand - [0; zc - mot.sideGrip; 0] + pull', down, [1; 0; 0]
 rearPose = pose_from_z(hand + [0; L + t - zc; 0], [0; -1; 0], [1; 0; 0]);
 mid = (L + t + mot.rear - mot.shaft) / 2;
 placeAt = @(k) pose_from_z(boxAt(k) + [mid - mot.sideGrip; 0; box.floor + R], down, [0; 1; 0]);
+% Lids: lid 1 lies on top of the stack. The suction cup points down; the gripper
+% fingers, horizontal then, point along +x. The cup keeps this turn at the stand
+% and at the box, so the lid stays square to the box.
+lid = cfg.cell.lid;
+lidStackAt = @(k) [lid.stand; lid.standHeight + (N - k) * lid.size(3)];
+lidOnBox = @(k) boxAt(k) + [0; 0; box.size(3)];
+cupAt = @(p) pose_from_z(p, down, [0; -1; 0]);
 front = M + [0; L - zc; 0];
 capPose = pose_from_z(front + [0; t; 0], [0; -1; 0], [1; 0; 0]);
 screwAt = [front + [mot.screwRadius; t; 0], front + [-mot.screwRadius; t; 0]];
@@ -98,6 +108,7 @@ capPick = pose_from_z([cfg.cell.capPickX; yCap; belt + t], down, [-1; 0; 0]);
 % at the pose they get under the screwdriver and stay hidden until then.
 stl_shape(fullfile(geomDir, 'screw.stl'), 'cylinder', [5 4]);
 stl_shape(fullfile(geomDir, 'box.stl'), 'tray', [box.size box.wall box.floor] * 1000);
+stl_shape(fullfile(geomDir, 'lid.stl'), 'box', lid.size * 1000);
 robots = {r1, r2, r3};
 for i = 1:3
     robots{i}.setJoints(zeros(1, 6));
@@ -120,6 +131,9 @@ for k = 1:N
     part = add_part(RDK, fullfile(geomDir, 'box.stl'), st.world, sprintf('Box %d', k), [0.72 0.56 0.36 1]);
     part.setPoseAbs(pose_si2rdk(pose_trans(boxAt(k))));
     RDK.setParam(sprintf('POSE Box %d', k), pose_text(part.PoseAbs()));
+    part = add_part(RDK, fullfile(geomDir, 'lid.stl'), st.world, sprintf('Lid %d', k), [0.66 0.50 0.32 1]);
+    part.setPoseAbs(pose_si2rdk(pose_trans(lidStackAt(k))));
+    RDK.setParam(sprintf('POSE Lid %d', k), pose_text(part.PoseAbs()));
 end
 
 % Targets (joint targets, deg).
@@ -147,12 +161,26 @@ for k = 1:N
     placeAbove{k} = tg(1, r1, sprintf('R1 Place %d Above', k), qa);
     place{k} = tg(1, r1, sprintf('R1 Place %d', k), ik(r1, placeAt(k), grip1, qa));
 end
+lidAbove = cell(1, N);
+lidTake = cell(1, N);
+closeAbove = cell(1, N);
+closeOn = cell(1, N);
+for k = 1:N
+    T = cupAt(lidStackAt(k) + [0; 0; lid.size(3)]);
+    qa = ik(r1, up(T, [0 0 0.10]), vac, q.sideAbove);
+    lidAbove{k} = tg(1, r1, sprintf('R1 Lid %d Above', k), qa);
+    lidTake{k} = tg(1, r1, sprintf('R1 Lid %d', k), ik(r1, T, vac, qa));
+    T = cupAt(lidOnBox(k) + [0; 0; lid.size(3)]);
+    qa = ik(r1, up(T, [0 0 0.10]), vac, qa);
+    closeAbove{k} = tg(1, r1, sprintf('R1 Close %d Above', k), qa);
+    closeOn{k} = tg(1, r1, sprintf('R1 Close %d', k), ik(r1, T, vac, qa));
+end
 
 q.capPre = ik(r2, up(capPose, [0 0.12 0]), grip2, zeros(1, 6));
 q.capInsert = ik(r2, capPose, grip2, q.capPre);
 q.capBack = ik(r2, up(capPose, [0 0.10 0]), grip2, q.capInsert);
 T2 = struct('capPre', tg(2, r2, 'R2 Cap Pre', q.capPre), 'capInsert', tg(2, r2, 'R2 Cap Insert', q.capInsert), ...
-    'capBack', tg(2, r2, 'R2 Cap Back', q.capBack), 'home', tg(2, r2, 'R2 Home', zeros(1, 6)));
+    'capBack', tg(2, r2, 'R2 Cap Back', q.capBack), 'home', tg(2, r2, 'R2 Home', home2));
 q.capAbove = ik(r2, up(capPick, [0 0 0.12]), grip2, zeros(1, 6));
 T2.capAbove = tg(2, r2, 'R2 Cap Pick Above', q.capAbove);
 T2.capTake = tg(2, r2, 'R2 Cap Pick', ik(r2, capPick, grip2, q.capAbove));
@@ -232,6 +260,16 @@ for k = 1:N
     call(p1, 'release', num(k));
     signal(p1, 'PLACED', k);
     moveL(p1, placeAbove{k});
+    p1.setPoseTool(st.vacuumTool);
+    moveJ(p1, lidAbove{k});
+    moveL(p1, lidTake{k});
+    call(p1, 'take_lid', num(k));
+    moveL(p1, lidAbove{k});
+    moveJ(p1, closeAbove{k});
+    moveL(p1, closeOn{k});
+    call(p1, 'close_box', num(k));
+    moveL(p1, closeAbove{k});
+    p1.setPoseTool(st.holderTool);
 end
 moveJ(p1, T1.home);
 signal(p1, 'DONE', 1);
@@ -334,7 +372,7 @@ signals = [arrayfun(@(i) sprintf('%s_%d', names{nn(i)}, kk(i)), 1:numel(kk), 'Un
 D = (R + paint.standoff) * 1000;
 volume = [0 0 0, 4 0 0, 0 1 0, 1 0 0 1; 0 0 D, (L - G) * 500 + 5, 0, D, 0, 6, D, 1 0 0 1];
 params = {'N_MOTORS', N; 'SIM_SPEED', cfg.cell.simSpeed; 'SIGNALS', strjoin(signals, ' ');
-    'HOME R1 Holder', home1; 'HOME R2 Assembler', zeros(1, 6); 'HOME R3 Painter', zeros(1, 6);
+    'HOME R1 Holder', home1; 'HOME R2 Assembler', home2; 'HOME R3 Painter', home3;
     'HOME Conveyor In', convIn0; 'HOME Conveyor Assembler', convCap0;
     'HOLD_J', q.hold; 'DIR_J6', dirJ6; 'J6_LIMITS', rad2deg(cfg.c8.jointLimits(6, :));
     'INSPECT_STEP_DEG', rad2deg(paint.inspectStep); 'REPAINT_HALF_DEG', rad2deg(paint.repaintHalf);
@@ -350,6 +388,9 @@ end
 for k = 1:N
     RDK.setParam(sprintf('GAP_%d', k), sprintf('%.6f', deg2rad(gapStart(k)) + paint.gapWidth / 2));
 end
+r1.setJoints(home1);
+r2.setJoints(home2);
+r3.setJoints(home3);
 
     function fetch_cap(k)
         await(p2, 'CAP_IN', k);

@@ -14,6 +14,7 @@ Actions:
   grab k / release k       R1 takes housing k from the input belt / leaves it in box k on the pallet
   take_cap k / fit_cap k   R2 takes cap k from the assembler belt / presses it onto housing k
   take_motor k / regrip k  R2 holds motor k by its cap / R1 holds it again, from above
+  take_lid k / close_box k R1 takes lid k with its suction cup / lays it on box k
   screw k s                screw s of motor k appears under the screwdriver
   paint_start k            new spray on motor k, warning lamp red, gun on
   spray_on / spray_off     gun on / off
@@ -225,6 +226,8 @@ def reset():
     n = int(numbers('N_MOTORS')[0])
     RDK.setSimulationSpeed(numbers('SIM_SPEED')[0])
     RDK.Spray_Clear(-1)
+    # The robots keep showing their active frame and tool even when every frame is hidden.
+    RDK.Command('ShowCoords', '0')
     lamp(False)
     world = item('Cell', ITEM_TYPE_FRAME)
     for name in ROBOTS:
@@ -232,7 +235,7 @@ def reset():
     belt_in = item('Conveyor In', ITEM_TYPE_ROBOT)
     belt_caps = item('Conveyor Assembler', ITEM_TYPE_ROBOT)
     for k in range(1, n + 1):
-        for name in ('Box %d' % k, 'Motor %d' % k, 'Cap %d' % k):
+        for name in ('Box %d' % k, 'Lid %d' % k, 'Motor %d' % k, 'Cap %d' % k):
             part = item(name, ITEM_TYPE_OBJECT)
             part.setParentStatic(world)
             part.setPoseAbs(pose('POSE ' + name))
@@ -318,6 +321,10 @@ def main(args):
         motor(k).setParentStatic(item('Assembler Gripper', ITEM_TYPE_TOOL))
     elif action == 'regrip':
         motor(k).setParentStatic(item('Holder Gripper', ITEM_TYPE_TOOL))
+    elif action == 'take_lid':
+        item('Lid %d' % k, ITEM_TYPE_OBJECT).setParentStatic(item('Holder Vacuum', ITEM_TYPE_TOOL))
+    elif action == 'close_box':
+        item('Lid %d' % k, ITEM_TYPE_OBJECT).setParentStatic(box(k))
     elif action == 'fit_cap':
         item('Cap %d' % k, ITEM_TYPE_OBJECT).setParentStatic(motor(k))
     elif action == 'screw':

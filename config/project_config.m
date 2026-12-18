@@ -15,7 +15,8 @@ function cfg = project_config()
 %     cfg.robots.<r>.base   robot base pose in the cell frame, 4x4, m, for
 %                           r = painter (R3), holder (R1), assembler (R2)
 %     cfg.robots.holder.toolName/toolPose     R1 gripper name, flange to TCP 4x4 (m)
-%     cfg.robots.holder.home  R1 rest joints at the start and the end, 1x6, rad (RoboDK)
+%     cfg.robots.<r>.home   rest joints at the start and the end, 1x6, rad (RoboDK)
+%     cfg.robots.holder.vacuumName/vacuumPose  R1 vacuum cup for the box lids, flange to TCP 4x4 (m)
 %     cfg.robots.assembler.toolName/toolPose  R2 gripper name, flange to TCP 4x4 (m)
 %     cfg.robots.assembler.driverName/driverPose  R2 screwdriver TCP, 4x4 (m)
 %     cfg.paths.conveyor    belt conveyor file from the RoboDK library (char)
@@ -37,6 +38,8 @@ function cfg = project_config()
 %     cfg.cell.box          open box for the finished motor: outer size [x y z]
 %                           (m), wall thickness (m), floor thickness with the
 %                           insert (m)
+%     cfg.cell.lid          box lid: size [x y z] (m), centre [x; y] of the lid stand
+%                           (m), height of the stand (m)
 %     cfg.cell.pallet       pallet beside R1: centre [x; y] (m), size [x y z]
 %                           (m), box places relative to the centre (2 x n, m),
 %                           filled in order
@@ -80,14 +83,21 @@ cfg.robots.holder.toolPose = pose_trans([0 0 0.14]);
 % Rotated so that the cable box at the back of the base faces away from the input belt.
 cfg.robots.holder.base = pose_rotz(-pi / 2);
 % Arm towards the end of the input belt, away from the pallet, so that a forklift
-% or a pallet truck can take the pallet.
-cfg.robots.holder.home = deg2rad([-90 0 0 0 0 0]);
+% or a pallet truck can take the pallet. Every rest pose bends the wrist (J5 = 30
+% deg): at J5 = 0 the axes of J4 and J6 line up and RoboDK stops a linear move
+% that starts there with a singularity warning.
+cfg.robots.holder.home = deg2rad([-90 0 0 0 30 0]);
+% Suction cup on the side of the gripper body, pointing along flange +y.
+cfg.robots.holder.vacuumName = 'Holder Vacuum';
+cfg.robots.holder.vacuumPose = pose_trans([0 0.07 0.032]) * pose_rotx(-pi / 2);
 cfg.robots.assembler.name = 'R2 Assembler';
 cfg.robots.assembler.toolName = 'Assembler Gripper';
 cfg.robots.assembler.toolPose = pose_trans([0 0 0.11]);
 cfg.robots.assembler.driverName = 'Assembler Screwdriver';
 cfg.robots.assembler.driverPose = pose_trans([0.08 0 0.12]);
 cfg.robots.assembler.base = pose_trans([0 1.40 0]) * pose_rotz(pi);
+cfg.robots.assembler.home = deg2rad([0 0 0 0 30 0]);
+cfg.robots.painter.home = deg2rad([0 0 0 0 30 0]);
 
 cfg.paths.conveyor = fullfile(cfg.root, 'assets', 'robots', 'Conveyor.robot');
 cfg.paths.motorHousing = fullfile(cfg.root, 'assets', 'parts', 'motor_housing.stl');
@@ -103,6 +113,7 @@ cfg.cell.motor = struct('radius', 0.044, 'capRadius', 0.0416, 'length', 0.070, '
 cfg.cell.handover = [-0.15; 0.60; 0.40];
 % The motor lies in the box along x with room for the R1 fingers across it.
 cfg.cell.box = struct('size', [0.23 0.16 0.10], 'wall', 0.004, 'floor', 0.004);
+cfg.cell.lid = struct('size', [0.236 0.166 0.006], 'stand', [0.35; -0.42], 'standHeight', 0.30);
 % Quarter pallet away from the end of the input belt, so that no part can drop
 % into a box, turned so that three boxes stand along its edge next to R1 (a
 % reach scan gave 60 to 73 deg joint limit margin there).
