@@ -94,7 +94,7 @@ yüzden açık uca boyu \qty{0.070}{m}'dir; mil ön yüzden \qty{0.064}{m} çık
     R2 Assembler (Epson C8) & $(0,\ 1.40,\ 0)$ & $R_z(\pi)$ \\
     R3 Painter (Epson C8) & $(1.15,\ 0.62,\ 0)$ & $R_z(\pi/2)$ \\
     Çalışma noktası (motor merkezi) & $(0,\ 0.62,\ 0.75)$ & motor ekseni $+y$ yönünde \\
-    Devir noktası (motor merkezi) & $(0,\ 0.58,\ 0.45)$ & R1 ve R2'nin birlikte eriştiği bölge \\
+    Devir noktası (motor merkezi) & $(-0.15,\ 0.60,\ 0.40)$ & R1 ve R2'nin birlikte eriştiği bölge \\
     Giriş konveyörü & çerçeve $(-2.13,\ -0.84,\ 0)$ & bant yüksekliği 0.3665, alma noktası $(-0.18,\ -0.40)$ \\
     Kapak konveyörü & çerçeve $(-2.26,\ 0.96,\ 0)$ & alma noktası $(-0.50,\ 1.40)$; bant ucu R2 tabanından 0.08 uzakta \\
     Palet ($0.40\times0.60\times0.144$) & merkez $(0.60,\ 0)$ & giriş bandının ucundan uzakta \\
@@ -226,9 +226,10 @@ görüntüsünü, Şekil~\ref{fig:tarama} bir motorun farklı açılardaki gör�
         bütün çözümlerini (\texttt{SolveIK\_All}) alır ve önde, dirsek yukarıda olan çözümlerden
         bir önceki hedefe en yakın olanı seçer; böylece her çalışma aynı kol konfigürasyonlarını
         kullanır. Palet, kutu, kapak alma ve devir noktalarının yeri erişim taramalarıyla
-        seçilmiştir. Hedeflerde eklem sınırlarına kalan en küçük pay R2'de \qty{0.47}{rad},
-        R3'te \qty{0.61}{rad}'dır; R1'in devir pozunda J3 alt sınırına yalnızca \qty{0.10}{rad}
-        kalır (motor alçakta ve tabana yakın, araç yatay). Bütün doğrusal hareketler RoboDK'nin
+        seçilmiştir. Devir noktası, R1 ve R2'nin bütün devir hedeflerindeki en küçük eklem payını
+        büyüten taramayla bulunmuştur. Hedeflerde eklem sınırlarına kalan en küçük pay R1'de
+        \qty{0.32}{rad} (devir pozunda J3), R2'de \qty{0.52}{rad}, R3'te \qty{0.61}{rad}'dır.
+        Bütün doğrusal hareketler RoboDK'nin
         \texttt{MoveL\_Test}'i ile sınanır; R1'in devirde geri çekilmesi J3 sınırına takıldığı için
         motoru R2 çeker.
   \item \textbf{Çarpışma denetimi.} Üç motorluk çalışma RoboDK'nin çarpışma denetimi açıkken
@@ -245,7 +246,7 @@ görüntüsünü, Şekil~\ref{fig:tarama} bir motorun farklı açılardaki gör�
 Tablo~\ref{tab:senaryo} \texttt{run\_scenario}'nun ürettiği \texttt{results/scenario\_report.csv}
 dosyasını gösterir. Kamera boyasız şeridin merkezini üç motorda da \qty{0.16}{rad}'dan
 ($9^\circ$) küçük hatayla, yani tarama adımının yarısı içinde bulmuştur. Onarımdan sonra
-şeritteki boyalı oran 0.99--1.00'a çıkar. Üç motor RoboDK benzetim hızı 3 ile yaklaşık
+şeritteki boyalı oran 1.00'a çıkar. Üç motor RoboDK benzetim hızı 3 ile yaklaşık
 \qty{2}{min}'de üretilir ve paketlenir.
 
 \begin{table}[H]
@@ -257,9 +258,9 @@ dosyasını gösterir. Kamera boyasız şeridin merkezini üç motorda da \qty{0
     \toprule
     Motor & Şerit merkezi [rad] & Bulunan [rad] & Oran (şerit) & Oran (onarım sonrası) & Çevrim süresi [s] \\
     \midrule
-    1 & 0.849 & 0.698 & 0.158 & 1.000 & 98.5 \\
-    2 & 4.656 & 4.538 & 0.094 & 0.999 & 96.2 \\
-    3 & 2.808 & 2.793 & 0.000 & 0.994 & 100.0 \\
+    1 & 0.849 & 0.698 & 0.158 & 1.000 & 105.0 \\
+    2 & 4.656 & 4.538 & 0.083 & 1.000 & 92.5 \\
+    3 & 2.808 & 2.793 & 0.000 & 1.000 & 95.1 \\
     \bottomrule
   \end{tabular}}
 \end{table}
