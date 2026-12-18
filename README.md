@@ -24,11 +24,11 @@ matlab -batch "run_scenario"
 
 The cell runs as RoboDK programs, so the saved station also runs without MATLAB: open `istasyon.rdk` and right-click `Main` → Run.
 
-The Python items next to `Main` control a run at any moment (right-click → Run Python Script): `Stop` holds the cell after the moves under way, `Resume` continues it (or starts `Main` again when nothing runs, e.g. after a reset), `Reset` ends every program and puts the parts and robots back to the start.
+The Python items next to `Main` control a run at any moment (right-click → Run Python Script): `Stop` holds the cell after the moves under way, `Resume` continues it (or starts `Main` again when nothing runs, e.g. after a reset), `Reset` ends every program and puts the parts and robots back to the start. `Main` turns off the display of coordinate systems in RoboDK (`ShowCoords`), because the robots keep showing their active frame and tool even when every frame is hidden; `RDK.Command('ShowCoords', '1')` turns it back on.
 
 | Robot | End effector | Work |
 |---|---|---|
-| R1 Holder | Parallel gripper | Picks the housing from the input conveyor, holds it at the work point, turns it about J6 in front of the paint gun and the camera, hands the painted motor to R2, grips it again from above on its unpainted front band and lays it flat into its box on the pallet |
+| R1 Holder | Parallel gripper and a suction cup on the side of the gripper body | Picks the housing from the input conveyor, holds it at the work point, turns it about J6 in front of the paint gun and the camera, hands the painted motor to R2, grips it again from above on its unpainted front band, lays it flat into its box on the pallet and closes the box with a lid from the lid stand |
 | R2 Assembler | Dual head: gripper and screwdriver | Takes a cap from its own conveyor, presses it onto the held housing, drives two screws; holds the painted motor by its cap while R1 grips it again, then takes the next cap |
 | R3 Painter | Paint gun (`Paint Gun`, the robot analysed in Part 2) | Paints the turning motor while the warning lamp is red; the gun is switched off in a random window, which leaves an unpainted strip |
 

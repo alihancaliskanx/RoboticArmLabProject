@@ -57,10 +57,10 @@ açıları derece olarak alıp verir; dönüşüm yalnızca RoboDK sınırında,
 \subsection{Senaryo}
 
 Hücrede küçük bir DC motor (RS-755) gövdesine arka kapak takılır ve iki cıvatayla sıkılır, gövde
-boyanır, boya kalitesi kamerayla kontrol edilir, eksik boyanan bölge yeniden boyanır ve motor
-paletteki bir kutuya yatırılarak paketlenir. Hücrede üç Epson~C8 robot, biri motor gövdelerini
-diğeri kapakları getiren iki konveyör, kutularıyla bir palet, uyarı lambası ve sabit bir kamera
-vardır (Şekil~\ref{fig:hucre}, Tablo~\ref{tab:yerlesim}).
+boyanır, boya kalitesi kamerayla kontrol edilir, eksik boyanan bölge yeniden boyanır, motor
+paletteki bir kutuya yatırılır ve kutu kapağıyla kapatılır. Hücrede üç Epson~C8 robot, biri motor
+gövdelerini diğeri kapakları getiren iki konveyör, kutularıyla bir palet, kutu kapağı sehpası, uyarı
+lambası ve sabit bir kamera vardır (Şekil~\ref{fig:hucre}, Tablo~\ref{tab:yerlesim}).
 
 Motor modeli GrabCAD'deki RS-755 DC motor STEP modelidir (\nolinkurl{assets/parts/RS755-21B.STEP});
 hücreye iki kat ölçekle alınmıştır. Bu modeli \nolinkurl{tools/make_motor_parts.m} betiği
@@ -74,9 +74,9 @@ yüzden açık uca boyu \qty{0.070}{m}'dir; mil ön yüzden \qty{0.064}{m} çık
   \includegraphics[width=0.49\linewidth]{hucre_izometrik.png}\hfill
   \includegraphics[width=0.49\linewidth]{hucre_on.png}
   \caption{Hücre. Solda giriş konveyörü (motor gövdeleri), arkada R2'nin kapak konveyörü; önde R1
-  (tutucu), arkada R2 (tutucu ve tornavida), sağda R3 (boya tabancası); ortada direk üzerindeki
-  sabit kamera, sağda uyarı lambası, önde palet ve kutular. Sol: bitiş, üç motor kutularında
-  (RoboDK boya parçacıklarını uzaktan çizmez). Sağ: boyama sırasında; giriş bandında sıradaki
+  (tutucu ve vakum vantuzu), arkada R2 (tutucu ve tornavida), sağda R3 (boya tabancası); ortada
+  direk üzerindeki sabit kamera, sağda uyarı lambası, önde palet, kutular ve kutu kapağı sehpası.
+  Sol: bitiş, üç motor kapatılmış kutularında (RoboDK boya parçacıklarını uzaktan çizmez). Sağ: boyama sırasında; giriş bandında sıradaki
   gövdeler bekler.}
   \label{fig:hucre}
 \end{figure}
@@ -90,15 +90,16 @@ yüzden açık uca boyu \qty{0.070}{m}'dir; mil ön yüzden \qty{0.064}{m} çık
     \toprule
     Eleman & Konum & Yönelim / not \\
     \midrule
-    R1 Holder (Epson C8) & $(0,\ 0,\ 0)$ & $R_z(-\pi/2)$; bekleme duruşu $q_1=-\pi/2$: kol paletten uzakta \\
-    R2 Assembler (Epson C8) & $(0,\ 1.40,\ 0)$ & $R_z(\pi)$ \\
-    R3 Painter (Epson C8) & $(1.15,\ 0.62,\ 0)$ & $R_z(\pi/2)$ \\
+    R1 Holder (Epson C8) & $(0,\ 0,\ 0)$ & $R_z(-\pi/2)$; bekleme duruşu $q_1=-\pi/2$, $q_5=\pi/6$: kol paletten uzakta \\
+    R2 Assembler (Epson C8) & $(0,\ 1.40,\ 0)$ & $R_z(\pi)$; bekleme duruşu $q_5=\pi/6$ \\
+    R3 Painter (Epson C8) & $(1.15,\ 0.62,\ 0)$ & $R_z(\pi/2)$; bekleme duruşu $q_5=\pi/6$ \\
     Çalışma noktası (motor merkezi) & $(0,\ 0.62,\ 0.75)$ & motor ekseni $+y$ yönünde \\
     Devir noktası (motor merkezi) & $(-0.15,\ 0.60,\ 0.40)$ & R1 ve R2'nin birlikte eriştiği bölge \\
     Giriş konveyörü & çerçeve $(-2.13,\ -0.84,\ 0)$ & bant yüksekliği 0.3665, alma noktası $(-0.18,\ -0.40)$ \\
     Kapak konveyörü & çerçeve $(-2.26,\ 0.96,\ 0)$ & alma noktası $(-0.50,\ 1.40)$; bant ucu R2 tabanından 0.08 uzakta \\
     Palet ($0.40\times0.60\times0.144$) & merkez $(0.60,\ 0)$ & giriş bandının ucundan uzakta \\
     Kutular ($0.23\times0.16\times0.10$) & $(0.525,\ -0.18 / 0 / 0.18)$ & paletin R1'e yakın kenarında \\
+    Kutu kapağı sehpası (yükseklik 0.30) & $(0.35,\ -0.42)$ & üç kutu kapağı ($0.236\times0.166\times0.006$) üst üste \\
     Sabit kamera & $(-0.60,\ 0.62,\ 0.75)$ & $+x$ yönüne bakar, 320$\times$240 piksel \\
     Uyarı lambası & $(0.75,\ 1.20)$ & boyama sırasında kırmızı \\
     \bottomrule
@@ -121,6 +122,7 @@ tanımlıdır (Tablo~\ref{tab:tcp}); RoboDK'deki araçlar bu dönüşümlerle ol
     Robot & Uç işlevci & $^6\vect{T}_{\mathrm{tool}}$ \\
     \midrule
     R1 Holder & paralel tutucu & $D_z(0.14)$: motorun ön yüzü; mil parmakların arasında kalır \\
+              & vakum vantuzu & $D(0,\ 0.07,\ 0.032)\,R_x(-\pi/2)$: tutucu gövdesinin yanında, flanşın $+y$ yönüne bakar \\
     R2 Assembler & çift kafa: tutucu & $D_z(0.11)$ \\
                  & çift kafa: tornavida & $D(0.08,\ 0,\ 0.12)$: uç, tutucu TCP'sinden 0.01 ileride \\
     R3 Painter & boya tabancası (RoboDK kütüphanesi) & $D(0.05,\ 0,\ 0.45)\,R_y(\pi/6)$ \\
@@ -132,7 +134,9 @@ R1'in parmakları \qty{0.020}{m} genişliğindedir ve gövdeyi ön yüzden \qty{
 kadar kavrar. Boya ön yüzden \qty{0.025}{m} sonra başlar. Boyamadan sonraki bütün tutuşlar
 (R2'nin kapaktan, R1'in ön uçtaki banttan tutması) boyasız yüzeydedir; hiçbir robot boyalı
 yüzeye dokunmaz. R2'nin çift kafasında tornavida, tutucunun yanında ve ondan yalnızca
-\qty{0.01}{m} ileride durur; tutucunun parmakları kapağı yanlardan kavrar.
+\qty{0.01}{m} ileride durur; tutucunun parmakları kapağı yanlardan kavrar. R1'in tutucu gövdesinin
+yanındaki vakum vantuzu kutu kapaklarını taşır: vantuz aşağı baktığında parmaklar yatay kalır ve
+kutu kapağının \qty{0.06}{m} üstünden geçer.
 
 \subsection{Akış ve robotlar arası iş birliği}
 
@@ -157,8 +161,9 @@ Her motor altı aşamadan geçer (Şekil~\ref{fig:devir}):
         R2 motoru kapaktan tutar ve R1'in parmaklarından eksen boyunca \qty{0.05}{m} çeker. R1
         motoru bu kez yukarıdan, ön uçtaki boyasız banttan (ön yüzden 0.002--\qty{0.022}{m})
         kavrar; R2 bırakıp çekilir ve sıradaki kapağı almaya gider. R1 motoru paletteki kutusuna,
-        kapağı R1'e bakacak biçimde yatay bırakır ve bütün motorlar bitince paletten uzaktaki
-        bekleme duruşuna döner; palet forklift veya transpaletle alınabilir.
+        kapağı R1'e bakacak biçimde yatay bırakır, vakum vantuzuyla sehpadan bir kutu kapağı alıp
+        kutuyu kapatır ve bütün motorlar bitince paletten uzaktaki bekleme duruşuna döner; palet
+        forklift veya transpaletle alınabilir.
 \end{enumerate}
 
 \begin{figure}[H]
@@ -228,13 +233,18 @@ görüntüsünü, Şekil~\ref{fig:tarama} bir motorun farklı açılardaki gör�
         kullanır. Palet, kutu, kapak alma ve devir noktalarının yeri erişim taramalarıyla
         seçilmiştir. Devir noktası, R1 ve R2'nin bütün devir hedeflerindeki en küçük eklem payını
         büyüten taramayla bulunmuştur. Hedeflerde eklem sınırlarına kalan en küçük pay R1'de
-        \qty{0.32}{rad} (devir pozunda J3), R2'de \qty{0.52}{rad}, R3'te \qty{0.61}{rad}'dır.
-        Bütün doğrusal hareketler RoboDK'nin
-        \texttt{MoveL\_Test}'i ile sınanır; R1'in devirde geri çekilmesi J3 sınırına takıldığı için
-        motoru R2 çeker.
+        \qty{0.32}{rad} (devir pozunda J3), R2'de \qty{0.52}{rad}, R3'te \qty{0.61}{rad}'dır;
+        kutu kapağı hedeflerinde R1'in payı en az \qty{0.49}{rad}'dır (J3). Bütün doğrusal
+        hareketler RoboDK'nin \texttt{MoveL\_Test}'i, kutu kapağı hedefleri arasındaki eklem
+        hareketleri \texttt{MoveJ\_Test} ile sınanır; R1'in devirde geri çekilmesi J3 sınırına
+        takıldığı için motoru R2 çeker.
+  \item \textbf{Bekleme duruşları.} J5 $=0$'da J4 ve J6 eksenleri çakışır (bilek tekilliği,
+        Görev~7) ve RoboDK bu duruştan başlayan doğrusal harekette tekillik uyarısı verir. Bu
+        yüzden üç robotun bekleme duruşunda bilek bükülüdür: J5 $=\pi/6$.
   \item \textbf{Çarpışma denetimi.} Üç motorluk çalışma RoboDK'nin çarpışma denetimi açıkken
         ikinci bir API bağlantısından izlendi: hiçbir parça çifti çakışmadı. \texttt{run\_scenario}
-        çalışmanın sonunda her gövde ve kapağın kendi kutusunda olduğunu da denetler.
+        çalışmanın sonunda her gövde ve kapağın kendi kutusunda, her kutu kapağının da kendi kutusunun
+        üstünde olduğunu denetler.
   \item \textbf{Yerleşim ölçümleri.} Konveyör modelinin çerçevesi bandın bir kenarındadır;
         bant yüzeyinin konumu ve genişliği (\qty{0.60}{m}), C8 tabanının arkadaki kablo
         kutusu (\qty{0.26}{m}) RoboDK'de ışın izleme (\texttt{Collision\_Line}) ile ölçülerek
@@ -258,9 +268,9 @@ dosyasını gösterir. Kamera boyasız şeridin merkezini üç motorda da \qty{0
     \toprule
     Motor & Şerit merkezi [rad] & Bulunan [rad] & Oran (şerit) & Oran (onarım sonrası) & Çevrim süresi [s] \\
     \midrule
-    1 & 0.849 & 0.698 & 0.158 & 1.000 & 105.0 \\
-    2 & 4.656 & 4.538 & 0.083 & 1.000 & 92.5 \\
-    3 & 2.808 & 2.793 & 0.000 & 1.000 & 95.1 \\
+    1 & 0.849 & 0.698 & 0.161 & 1.000 & 98.4 \\
+    2 & 4.656 & 4.538 & 0.100 & 1.000 & 92.2 \\
+    3 & 2.808 & 2.793 & 0.000 & 1.000 & 94.5 \\
     \bottomrule
   \end{tabular}}
 \end{table}
