@@ -129,8 +129,8 @@ q.pickAbove = ik(r1, up(pickPose, [0 0 0.15]), grip1, zeros(1, 6));
 q.pick = ik(r1, pickPose, grip1, q.pickAbove);
 q.hold = ik(r1, holdPose, grip1, q.pickAbove);
 q.hand = ik(r1, handPose, grip1, q.hold);
-q.handUp = ik(r1, up(handPose, [0 0 0.10]), grip1, q.hand);
-q.sideAbove = ik(r1, up(sidePose, [0 0 0.10]), grip1, q.handUp);
+q.handUp = ik(r1, up(handPose, [0 0 0.15]), grip1, q.hand);
+q.sideAbove = ik(r1, up(sidePose, [0 0 0.15]), grip1, q.handUp);
 % Joint 6 turns away from its nearer limit so that a full turn fits.
 dirJ6 = 1 - 2 * (q.hold(6) > 0);
 tg = @(f, robot, name, joints) joint_target(RDK, frames{f}, robot, name, joints);

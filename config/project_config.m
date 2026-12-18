@@ -98,8 +98,9 @@ cfg.cell.simSpeed = 3;
 % The side grip (20 mm wide fingers) stays on the unpainted front band.
 cfg.cell.motor = struct('radius', 0.044, 'capRadius', 0.0416, 'length', 0.070, 'cap', 0.0492, 'grip', 0.030, ...
     'sideGrip', 0.012, 'screwRadius', 0.034, 'shaft', 0.0636, 'rear', 0.018);
-% Within reach of the R1 side grip and of R2 at the cap (reach scan).
-cfg.cell.handover = [0; 0.58; 0.45];
+% Best point of a reach scan over the R1 and R2 handover targets: 17 deg joint
+% limit margin for R1 (J3 at the handover pose), 30 deg for R2.
+cfg.cell.handover = [-0.15; 0.60; 0.40];
 % The motor lies in the box along x with room for the R1 fingers across it.
 cfg.cell.box = struct('size', [0.23 0.16 0.10], 'wall', 0.004, 'floor', 0.004);
 % Quarter pallet away from the end of the input belt, so that no part can drop
